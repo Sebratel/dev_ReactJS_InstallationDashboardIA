@@ -12,6 +12,15 @@ import { leHistorico } from '../src/historico.ts';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const DAEMON = path.join(ROOT, 'backend', 'tools', 'refresh', 'src', 'daemon.ts');
 
+/**
+ * Teto para um `daemon.ts` de verdade nascer, receber o sinal e morrer.
+ *
+ * Generoso de propósito. Ele existe para que um travamento não pendure a suíte, não
+ * para cronometrar o desligamento: o filho ainda paga partida do Node e leitura do
+ * TypeScript, e com a suíte inteira em paralelo os 3 s de antes estouraram (ACHADOS #277).
+ */
+const TETO_DO_SUBPROCESSO_MS = 30_000;
+
 function roda(args: string[]): { status: number | null; saida: string } {
   const r = spawnSync(process.execPath, [DAEMON, ...args], { cwd: ROOT, encoding: 'utf8' });
   return { status: r.status, saida: (r.stdout ?? '') + (r.stderr ?? '') };
@@ -119,7 +128,7 @@ test('daemon.ts CLI: --por-grupo encerra ao receber SIGTERM sem cair para inicia
     const r = spawnSync(process.execPath, ['--import', `file:///${gatilho.replace(/\\/g, '/')}`, DAEMON, '--por-grupo'], {
       cwd: ROOT,
       encoding: 'utf8',
-      timeout: 3000,
+      timeout: TETO_DO_SUBPROCESSO_MS,
       env: {
         ...process.env,
         SNAPSHOT_DIR: dir,
@@ -127,6 +136,15 @@ test('daemon.ts CLI: --por-grupo encerra ao receber SIGTERM sem cair para inicia
       },
     });
     const saida = (r.stdout ?? '') + (r.stderr ?? '');
+    // Esta conferência vem ANTES da do status porque as duas falham igual: quando o
+    // `spawnSync` estoura o teto ele mata o filho com SIGTERM, exatamente o sinal que
+    // o teste manda de propósito. Sem separar, um teto curto se disfarça de regressão
+    // do desligamento (ACHADOS #277).
+    assert.equal(
+      (r.error as NodeJS.ErrnoException | undefined)?.code,
+      undefined,
+      `o subprocesso não terminou em ${TETO_DO_SUBPROCESSO_MS} ms — máquina ocupada, não é falha do desligamento\n${saida}`,
+    );
     assert.equal(r.status, 0, `esperava saída 0 ao encerrar --por-grupo, obteve status=${r.status} signal=${r.signal}\n${saida}`);
     assert.match(saida, /\[Refresh\] Recebido sinal SIGTERM\. Encerrando agendador por grupo\./);
     assert.doesNotMatch(saida, /\[Refresh Daemon\] Agendador automático iniciado\./);

@@ -17941,3 +17941,82 @@ a worktree e **recusa** as condições perigosas — destino que é link em vez 
 já ocupada, destino igual à origem. As decisões ficam em `regras.ts`, puras e testadas;
 o `index.ts` só lê disco e obedece. A trava de materialização não entra na cópia, porque
 chegaria apontando o PID de outro dono.
+
+## #277 — o "teste instável" eram dois, e nenhum dos dois era instável de verdade (01/12)
+
+No fecho do #276 ficou registrado um `fail 1` numa corrida do backend entre quatro, sem
+identificação: o filtro da própria corrida cortou a linha que diz QUAL teste falhou. A
+conclusão de então — "instável, o CI dirá" — estava errada em dois pontos.
+
+**Primeiro, a reconstrução que eu dei como provável também estava errada.** A corrida que
+falhou tinha 2570 testes, e nenhum commit tem essa contagem; concluí daí que ela rodara
+sobre árvore em edição e que a falha era o `principalDoApontador` com `path.sep`, corrigido
+minutos depois. A premissa (árvore em edição) está certa — o commit `2c71438` é de 13:45:42
+e a corrida é de 13:36. A conclusão não: repetida a suíte cinco vezes sobre o commit, a
+quinta falhou com **dois** testes, e nenhum deles é o `principalDoApontador`.
+
+**Os dois são de tempo, e os dois estavam mal medidos:**
+
+### `backend/api/test/reaquecimento.test.ts` — "só o PRIMEIRO GET depois do evento é contado"
+
+```
+Error: o reaquecimento não terminou   (23762ms)
+```
+
+O arquivo tem DOIS testes que esperam o reaquecimento de fundo terminar, com o mesmo laço
+copiado. Um deles já tinha sido afrouxado de 10 s para 30 s, com comentário explicando por
+quê (a reserva de worker do #163 deixou o fundo com uma worker só, e na suíte inteira os
+10 s estouravam). **O outro ficou em 10 s.** Foi esse que falhou. Copiar o laço em vez de
+chamar uma função fez a correção valer para uma cópia e não para a outra.
+
+O laço tinha um segundo defeito, pior que o teto: ele consulta `/metricas` **sem pausa
+nenhuma**, em rajada, contra a mesma API que está reaquecendo — e disputa com ela a única
+worker de fundo. O laço atrasava aquilo que estava esperando. Por isso a corrida levou
+23,7 s para estourar um teto de 10 s: cada volta é um GET, e o teto só é conferido depois
+do `await`.
+
+Agora há uma função só, `esperaReaquecer(b)`, com os 30 s e uma pausa de 25 ms entre as
+consultas. Os dois testes chamam ela.
+
+### `backend/tools/refresh/test/daemon.test.ts` — "--por-grupo encerra ao receber SIGTERM"
+
+```
+esperava saída 0 ao encerrar --por-grupo, obteve status=null signal=SIGTERM   (3289ms)
+```
+
+O `spawnSync` tinha `timeout: 3000`. O filho é um `daemon.ts` de verdade: paga partida do
+Node e leitura do TypeScript antes de chegar a ouvir sinal. Com a suíte inteira ocupando a
+máquina, 3 s não bastam.
+
+**O que torna essa falha traiçoeira** é que o `spawnSync`, ao estourar o teto, mata o filho
+com SIGTERM — exatamente o sinal que o teste manda de propósito. A mensagem de falha fica
+idêntica à de uma regressão real no desligamento. O teto subiu para 30 s (ele existe para
+que um travamento não pendure a suíte, não para cronometrar o desligamento) e, antes da
+conferência do status, entrou uma que separa os dois casos: se `r.error.code` veio
+preenchido, quem matou foi o teto, e a mensagem diz isso.
+
+### A lição
+
+Teto de tempo em teste não é afirmação sobre desempenho — é guarda contra travamento, e
+deve ser folgado. Quem mede desempenho aqui é a sonda (`npm run probe:reaquecimento`),
+contra o snapshot de verdade. E chamar de "instável" um teste que não se identificou é
+parar de investigar cedo demais: bastou repetir a suíte com a saída inteira salva, cinco
+vezes, para os dois aparecerem com nome e motivo.
+
+### A prova: a pausa deixou o teste DUAS VEZES mais rápido
+
+O teto maior não é o que conserta; a pausa é. Seis corridas da suíte inteira antes e
+depois, tempo do teste "só o PRIMEIRO GET depois do evento é contado":
+
+| | corridas | tempo |
+|---|---|---|
+| laço em rajada | 5 | 10,6 s · 11,7 s · 12,8 s · 12,9 s · **estourou aos 23,8 s** |
+| com pausa de 25 ms | 6 | 5,4 s · 5,9 s · 6,1 s · 6,2 s · 6,2 s · 6,5 s |
+
+Metade do tempo, e nenhuma falha em seis. O laço sem pausa competia com a única worker de
+fundo pelo processador: ele atrasava, em cerca de 6 s, exatamente o reaquecimento que
+estava esperando. O teto de 10 s não era apertado por acaso — era apertado para um tempo
+que o próprio laço inflava.
+
+O teste do daemon leva 0,8 s a 2,4 s em máquina livre; na corrida que falhou levou 3,3 s.
+A margem do teto de 3 s era de uns 25%, ou seja, nenhuma.
