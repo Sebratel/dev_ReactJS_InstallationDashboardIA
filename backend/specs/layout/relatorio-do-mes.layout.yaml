@@ -39,6 +39,13 @@ kpis:
   - visual: d914bdf23072848ca977
     enfase: normal
     tendencia: 74caae7037048fb1ad13
+  # 01/12/2026 — o TOTAL AGENDADO vem imediatamente antes do BACKLOG em dias porque é
+  # o NUMERADOR dele (`# BACKLOG` = total agendado ÷ média instalada). Lidos na ordem,
+  # os cards contam a divisão inteira; sem ele, o do meio parecia sair do nada e a
+  # Juliana tinha de caçar o número dentro do gráfico BACKLOG lá embaixo.
+  # Visual nativo: backend/specs/visuais-novos/relatorio-do-mes.yaml.
+  - visual: mes-total-backlog-agendado
+    enfase: normal
   - visual: dcc3106272278ce25a49
     enfase: normal
   - visual: e76f02844be92ab07edc

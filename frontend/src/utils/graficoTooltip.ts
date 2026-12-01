@@ -74,7 +74,29 @@ export interface SerieParaTooltip {
   nome: string;
   cor: string;
   valores: readonly (number | null)[];
+  /**
+   * O papel da série no desenho, igual ao de `SerieMontada` (`graficoForma.ts`):
+   * `'linha'` é a série do EIXO SECUNDÁRIO (papel `Y2` do combo), `'area'` é coluna.
+   *
+   * Opcional porque quem não tem combo nenhum (rosca, ranking, barras simples) não
+   * precisa dizer nada: ausente vale `'area'`, que era o comportamento anterior.
+   */
+  desenho?: 'area' | 'linha';
 }
+
+/**
+ * A série entra na soma das colunas empilhadas?
+ *
+ * **O TOTAL É DAS COLUNAS, NUNCA DA LINHA.** Num `lineStackedColumnComboChart` a
+ * linha é o eixo SECUNDÁRIO: outra grandeza, outra escala. Somá-la às colunas dá um
+ * número que não existe em lugar nenhum — em "AGENDA + CAPACIDADE POR TURNO" o
+ * rodapé dizia 366, que é a capacidade do dia (198) mais os protocolos agendados
+ * (168). Capacidade é 198; 366 não é nada. Relatado pela operação em 01/12/2026.
+ *
+ * O desenho já sabia separar os dois (`tetoDasAreas` e `decideFaceta`, em
+ * `graficoForma.ts`); só o tooltip não, porque a série chegava aqui sem o papel.
+ */
+const ehArea = (serie: SerieParaTooltip): boolean => (serie.desenho ?? 'area') === 'area';
 
 function formataValorDaSerie(valor: number, tipo: TipoDeValor, casas: number | null): string {
   if (tipo === 'number' || tipo === null) {
@@ -129,7 +151,10 @@ export function montaTooltipDeCategoria(params: {
       ? [...presentes].sort((primeiro, segundo) => segundo.valor - primeiro.valor)
       : presentes;
 
-  const somaPositiva = ordenados.reduce((acc, item) => acc + Math.max(0, item.valor), 0);
+  // Só as COLUNAS somam (ver `ehArea`). A linha do eixo secundário continua na lista
+  // — ela é informação — mas fica fora do total e da participação percentual.
+  const areas = ordenados.filter((item) => ehArea(item.serie));
+  const somaPositiva = areas.reduce((acc, item) => acc + Math.max(0, item.valor), 0);
   const maxCategoria = ordenados.reduce((acc, item) => Math.max(acc, Math.max(0, item.valor)), 0);
   const refBarra = referenciaDaBarra(
     empilha || percentual,
@@ -141,8 +166,10 @@ export function montaTooltipDeCategoria(params: {
 
   const itens: ItemDoTooltip[] = ordenados.map(({ serie, valor }) => {
     const proporcao = proporcaoSegura(valor, refBarra);
-    if (percentual) {
-      const pct = somaPositiva > 0 ? (Math.max(0, valor) / somaPositiva) * 100 : 0;
+    // A fatia do empilhamento só existe para quem empilha. Mostrar "85%" ao lado da
+    // linha seria dizer que ela é 85% de um total do qual ela não faz parte.
+    const pct = somaPositiva > 0 ? (Math.max(0, valor) / somaPositiva) * 100 : 0;
+    if (percentual && ehArea(serie)) {
       return {
         chave: serie.chave,
         nome: serie.nome,
@@ -153,8 +180,8 @@ export function montaTooltipDeCategoria(params: {
       };
     }
     const detalhe =
-      empilha && ordenados.length > 1 && somaPositiva > 0
-        ? formataPercentual((Math.max(0, valor) / somaPositiva) * 100)
+      empilha && ehArea(serie) && areas.length > 1 && somaPositiva > 0
+        ? formataPercentual(pct)
         : undefined;
     return {
       chave: serie.chave,
@@ -166,7 +193,7 @@ export function montaTooltipDeCategoria(params: {
     };
   });
 
-  const mostraTotal = (empilha || percentual) && ordenados.length > 1;
+  const mostraTotal = (empilha || percentual) && areas.length > 1;
   return {
     titulo: rotulo,
     subtitulo: percentual ? '100% empilhado' : undefined,

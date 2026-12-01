@@ -15,6 +15,9 @@ import { calculaCard } from '../src/card.ts';
 import { calculaGrafico, TIPOS_DE_GRAFICO } from '../src/grafico.ts';
 import { calculaTabela } from '../src/tabela.ts';
 import { loadDashboards, soDoPbip, type VisualSpec } from '../src/spec.ts';
+// Segmentação é a única espécie de nativo que não produz número — ver o comentário de
+// `SEGMENTACOES`, abaixo. `segmentacaoDe` mora na API porque é ela que serve a barra.
+import { segmentacaoDe } from '../../../api/src/calcula.ts';
 
 const PAGINAS = loadDashboards(SPECS);
 const NATIVOS = PAGINAS.flatMap((dash) =>
@@ -32,7 +35,20 @@ test('todo visual nativo diz por que existe', () => {
   for (const { visual } of NATIVOS) assert.ok(visual.porque?.trim(), `${visual.id} sem porque`);
 });
 
-test('todo visual nativo calcula de ponta a ponta', () => {
+/**
+ * Segmentação NÃO calcula número — nunca calculou. Ela produz *escolha*, e a garantia
+ * equivalente é outra: virar uma `Segmentacao` de verdade, com tabela e coluna, em vez
+ * de uma caixa morta na barra de filtros (ver `segmentacaoDe`, em `api/src/calcula.ts`).
+ *
+ * Entrou em 01/12/2026, com o primeiro slicer nativo (`vg-status-instalacao`). Até ali
+ * todo nativo era card, gráfico ou tabela, e o teste tratava "sem calculador" como falha
+ * — o que é certo para esses três e errado para este quarto. A exigência não afrouxou:
+ * slicer nativo sem `fields`, ou com campo sem `entity`/`property`, devolve `undefined`
+ * aqui e continua reprovando.
+ */
+const SEGMENTACOES = new Set(['slicer', 'advancedSlicerVisual']);
+
+test('todo visual nativo calcula de ponta a ponta (ou segmenta, se for segmentação)', () => {
   const { ev } = ambiente(SemanticModel.fromSpecsDir(SPECS));
   const falharam: string[] = [];
   for (const { dash, visual } of NATIVOS) {
@@ -40,12 +56,31 @@ test('todo visual nativo calcula de ponta a ponta', () => {
       if (visual.type === 'card') calculaCard(dash, visual, ev);
       else if (TIPOS_DE_GRAFICO.includes(visual.type)) calculaGrafico(dash, visual, ev);
       else if (visual.type === 'tableEx') calculaTabela(dash, visual, ev);
-      else falharam.push(`${visual.id}: tipo '${visual.type}' sem calculador`);
+      else if (SEGMENTACOES.has(visual.type)) {
+        const seg = segmentacaoDe(visual);
+        if (!seg?.tabela || !seg.coluna) {
+          falharam.push(`${dash.id}/${visual.id}: segmentação sem tabela/coluna`);
+        }
+      } else falharam.push(`${visual.id}: tipo '${visual.type}' sem calculador`);
     } catch (e) {
       falharam.push(`${dash.id}/${visual.id}: ${(e as Error).message.slice(0, 120)}`);
     }
   }
   assert.deepEqual(falharam, []);
+});
+
+test('o slicer nativo da visao-geral recorta a coluna Instalado/Não Instalado', () => {
+  const vg = PAGINAS.find((p) => p.id === 'visao-geral')!;
+  const visual = vg.visuals.find((v) => v.id === 'vg-status-instalacao')!;
+  assert.equal(visual.origem, 'nativo');
+  assert.deepEqual(segmentacaoDe(visual), {
+    tabela: 'PROTOCOLOS GERAL',
+    coluna: 'STATUS PROTOCOLO',
+    rotulo: 'STATUS INSTALAÇÃO',
+  });
+  // A página NÃO pode nascer filtrada por ele: o total SEM recorte é o que prova a
+  // paridade com o Power BI (94.160 lá × 94.166 aqui, ao vivo em 09/09/2026).
+  assert.deepEqual(visual.filters, []);
 });
 
 test('as medidas nativas ficam fora do inventário do PBIP', () => {

@@ -17733,3 +17733,127 @@ só, em `operacao/dados.ts`. A régua agora inclui `max-depth: 3` e `max-nested-
 **Estado final: zero.** `npm run lint` passa limpo, com 2.561 testes de backend e 285 de
 frontend verdes. Quem exceder 15 de complexidade cognitiva, aninhar laço ou repetir uma
 regex de backtracking daqui para frente reprova no CI sozinho, sem depender de revisão.
+
+## #275 — a planilha de pedidos da operação: o que já existia, o que era bug nosso e o que é o modelo do Power BI (01/12)
+
+Chegou uma planilha com **15 pedidos** de três pessoas da operação (Cerqueira, Liathiele,
+Juliana) sobre as telas do relatório. O Erick pediu a análise de viabilidade ANTES de
+aplicar. A análise mudou o que era para ser feito: **4 pedidos já estavam atendidos** (no
+todo ou em parte), **1 era bug nosso de verdade**, **3 dependem de decisão de negócio** e
+**3 dependem de dado que não existe**.
+
+### O bug que era bug: o rodapé do tooltip somava eixos diferentes
+
+Em "AGENDA + CAPACIDADE POR TURNO" o rodapé dizia **Total 366**. Não existe 366: a
+capacidade do dia é **198** (manhã 90 + tarde 108) e os **168** protocolos agendados são o
+**eixo secundário** (papel `Y2` do `lineStackedColumnComboChart`).
+
+O desenho sempre soube separar os dois — `tetoDasAreas` e `decideFaceta`, em
+`graficoForma.ts`, já olham `desenho: 'area' | 'linha'`. O tooltip não sabia, porque
+`SerieParaTooltip` não carregava o papel da série: ele somava tudo que estivesse presente
+na categoria.
+
+`desenho` passou a viajar até o tooltip (opcional, `'area'` quando ausente — quem não tem
+combo não muda). A soma, o "Total" e a participação percentual agora são só das colunas. A
+linha continua na lista, sem percentual ao lado: ela é informação, não é parcela.
+
+Vale para **todo** combo com eixo secundário, não só para aquele visual.
+
+### "Não tem o filtro" × "o filtro é um menu suspenso"
+
+O Cerqueira pediu botões no lugar do menu suspenso em três páginas. A primeira varredura
+das specs procurou `type: slicer` e concluiu que o **Relatório do Mês não tinha filtro de
+tipo nenhum** — o que teria transformado o pedido em "criar um recorte que o original não
+tem", coisa que move número e precisa de decisão.
+
+**Estava errado.** Uma segmentação pode ser `slicer` **ou** `advancedSlicerVisual` — as
+duas estão em `SEGMENTACOES`, em `backend/api/src/calcula.ts`. O Relatório do Mês tem sim:
+`advancedSlicerVisual` sobre a dimensão `PROTOCOLOS[TIPO DE PROTOCOLO]`. Varrer spec por
+um tipo só faz página com filtro parecer página sem filtro.
+
+Com a varredura certa, **toda página citada já tinha o filtro**; nenhuma ganhou recorte
+novo. `COLUNAS_EM_CHIPS` (`segmentacoesDaTela.ts`) passou de um par para quatro, medidos
+nos goldens: `PROTOCOLOS GERAL` 8 distintos, `PROTOCOLOS` 8, `PROTOCOLOS PRODUTIVIDADE`
+11, `REINCIDÊNCIA[protocol_type]` 10 — a mesma ordem de grandeza do caso original.
+
+De quebra, a entrada de `PROTOCOLOS` atende o pedido da Liathiele de filtrar o BACKLOG por
+tipo de solicitação: aquela dimensão está ligada às **duas** tabelas do gráfico (`BACKLOG
+INSTALAÇÃO` e `BACKLOG AGENDADO FUTURO`), então recorta as duas séries de uma vez — coisa
+que uma coluna da tabela de fato não faria.
+
+A barra desenha UMA fileira de chips. Nenhuma página tem dois candidatos hoje (medido nas
+14 specs), mas `dropdowns` passou a excluir o escolhido **por id**, e não por "casa a
+lista": sem isso, o dia em que duas caírem na mesma página, a segunda não viraria chip nem
+dropdown — sumiria da tela. Recorte invisível é pior que recorte a mais.
+
+### Dois pedidos, um controle
+
+A Juliana pediu três filtros de status na Visão Geral; a Liathiele pediu ver só instalação
+concluída. É a **mesma coluna**. A página já segmentava `PROTOCOLOS GERAL[STATUS]` (o
+status sistêmico — o 1º da lista dela, que já existia). Faltava a calculada `STATUS
+PROTOCOLO`, que é só `Instalado` / `Não Instalado`.
+
+Entrou como **slicer, não como padrão da página**, de propósito: a `visao-geral` abre sem
+recorte porque foi assim que o total bateu com o original (94.160 lá, 94.166 aqui,
+conferido ao vivo em 09/09/2026). Abrir filtrada em "concluída" moveria o número da tela
+contra o Power BI e quebraria a paridade. Com o slicer, quem quer a visão de concluídos
+marca em um clique e quem confere paridade continua vendo o total.
+
+O 3º filtro dela ("status do dia") ficou de fora: `Status Protocolo Dia` existe, mas é
+outro grão (protocolo × dia do slot) e dá **Produtivo/Improdutivo/Inconclusivo/Sem Ação**.
+Se o que ela quer é o status SISTÊMICO naquele dia, isso o snapshot não guarda — ele tem o
+estado atual, não a série. Não é recuperável para trás; só acumulável para frente.
+
+### O numerador que o cabeçalho escondia
+
+`# BACKLOG` é `ROUND([# TOTAL BACKLOG AGENDADO] / [# MEDIA INSTALADO BACKLOG], 1)` mais
+" Dias". O cabeçalho mostrava o **resultado** e o **denominador**, nunca o numerador — a
+Juliana tinha de caçá-lo dentro do gráfico BACKLOG lá embaixo. Entrou como card nativo
+(`visuais-novos/relatorio-do-mes.yaml`), com o **mesmo filtro** do card do `# BACKLOG`
+copiado byte a byte: se os contextos divergirem, o cabeçalho passa a mostrar dois números
+que não fecham entre si, que é a confusão que o card existe para acabar. Herda a borda da
+medida: aos domingos ela devolve BLANK de propósito, então o card nasce vazio no domingo —
+igual ao `# BACKLOG` ao lado, que divide por ele.
+
+O `layout:valida` pegou o visual nativo fora de `kpis/faixas/ocultos` na primeira
+tentativa. Era para pegar mesmo.
+
+### O que NÃO foi feito, e por quê
+
+**"A coluna Slot Agenda mostra o futuro, não só o dia selecionado"** (Liathiele). O
+diagnóstico dela era que faltavam colunas. Não é. É a cadeia de relacionamentos:
+
+```
+calendar[Data]                  -> Status Protocolo Dia[Dia]   (filtra por DIA       OK)
+Status Protocolo Dia[protocolo] -> FIELD AGENDA[Protocolo]      (filtra por PROTOCOLO NAO)
+```
+
+Escolher 01/12 seleciona os **protocolos** com agenda naquele dia e traz **todos os slots
+deles**, futuros inclusive. Isso é a forma do modelo do Power BI original, não defeito
+nosso. Consertar muda número e diverge do relatório — decisão do Erick, com paridade
+refeita, não commit de ninguém.
+
+**Renomear "Detalhamento instalação Ponto Adicional" para "Detalhamento Fibra/Troca com 2º
+Ponto"**. Parecia o item mais barato da planilha. Não é: o visual filtra `TIPO DE PROTOCOLO
+IN ("TEC - Instalação de Roteador Adicional")` — ele mostra o roteador AVULSO. O título
+novo descreveria outra coisa. Renomear sozinho trocaria um nome certo por um nome falso; o
+nome só faz sentido junto com a regra de "avulso × combo", que ninguém escreveu ainda.
+
+**Sábado fora da média** (Juliana) ficou parado por conflito entre dois solicitantes da
+mesma planilha: o peso do sábado já foi `0.5` e virou `1`, e o motivo está no código —
+"Cerqueira afirmou que o sábado era 100%", 19/05/2025, em `calendario-instalado.spec.yaml`.
+Além disso o `PESO` alimenta `# MEDIA AGENDADO`, `# MEDIA INSTALADO BACKLOG`, `# MEDIA
+INSTALADO MENSAL`, `# MEDIA CRIADOS` e o `# BACKLOG` em dias: mexer ali move o backlog do
+relatório inteiro.
+
+**Excluir "Roteador Adicional" da premiação** (Liathiele) tem razão factual — o "Premiação
+Instalação - Resumo" exclui `"TEC - Instalação de Roteador (Wi-fi) e Migração de Plano"`
+mas **não** `"TEC - Instalação de Roteador Adicional"`, enquanto `# TOTAL MÊS ATIVO` exclui
+os dois. É um filtro de uma linha que muda quanto o instalador recebe. Aprovação de quem
+define a política, não commit.
+
+**Padronizar as legendas da Agenda de Hoje por Base** (Liathiele): `Em execução` para "Em
+atendimento" e `A caminho` para "Em deslocamento" são renomeação pura. `Concluído` para
+"Produtiva" **não é**: `concluido` é status sistêmico (`A Faturar`, `Fechado`, `Encerrado`)
+ou alocação de patrimônio hoje, e um atendimento concluído pode ser improdutivo. Trocar o
+rótulo sem trocar a regra faz o número mentir com cara de certo.

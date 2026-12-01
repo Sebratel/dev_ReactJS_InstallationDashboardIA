@@ -67,6 +67,55 @@ describe('graficoTooltip', () => {
     expect(dados?.dica).toBe('Clique para filtrar');
   });
 
+  // O caso do "AGENDA + CAPACIDADE POR TURNO": a capacidade do dia é 198 (manhã 90 +
+  // tarde 108) e os 168 protocolos agendados são o EIXO SECUNDÁRIO. O rodapé dizia
+  // 366 — a soma das três, que não é capacidade nem agenda. Relatado em 01/12/2026.
+  it('deixa a série do eixo secundário fora do total das colunas empilhadas', () => {
+    const dados = montaTooltipDeCategoria({
+      rotulo: '12',
+      series: [
+        { chave: 'manha', nome: 'CAPACIDADE MANHÃ', cor: '#880F17', valores: [90] },
+        { chave: 'tarde', nome: 'CAPACIDADE TARDE', cor: '#d9b300', valores: [108] },
+        { chave: 'prot', nome: 'Protocolo', cor: '#555', valores: [168], desenho: 'linha' },
+      ],
+      indice: 0,
+      empilha: true,
+      percentual: false,
+      tipo: 'number',
+      casas: 0,
+      podeClicar: false,
+    });
+
+    // O total é a capacidade: 90 + 108. Nunca 366.
+    expect(dados?.totalTexto).toBe('198');
+    // A linha continua visível — ela é informação, só não entra na conta.
+    expect(dados?.itens.map((item) => item.nome)).toContain('Protocolo');
+    // ...e sem participação percentual, que a faria parecer parte do empilhamento.
+    const linha = dados?.itens.find((item) => item.nome === 'Protocolo');
+    expect(linha?.detalheTexto).toBeUndefined();
+    const manha = dados?.itens.find((item) => item.nome === 'CAPACIDADE MANHÃ');
+    expect(manha?.detalheTexto).toBe('45,5%');
+  });
+
+  it('não mostra total quando a única coluna divide o gráfico com a linha', () => {
+    const dados = montaTooltipDeCategoria({
+      rotulo: '13',
+      series: [
+        { chave: 'cap', nome: 'CAPACIDADE', cor: '#880F17', valores: [198] },
+        { chave: 'prot', nome: 'Protocolo', cor: '#555', valores: [168], desenho: 'linha' },
+      ],
+      indice: 0,
+      empilha: true,
+      percentual: false,
+      tipo: 'number',
+      casas: 0,
+      podeClicar: false,
+    });
+
+    // Um "Total: 198" ao lado de uma única coluna de 198 é ruído, não informação.
+    expect(dados?.totalTexto).toBeUndefined();
+  });
+
   it('retorna null quando todas as séries estão nulas na categoria', () => {
     const dados = montaTooltipDeCategoria({
       rotulo: '30',
