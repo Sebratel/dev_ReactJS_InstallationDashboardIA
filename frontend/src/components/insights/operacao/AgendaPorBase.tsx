@@ -44,9 +44,14 @@ function TabelaDasBases({ bases }: { bases: readonly Base[] }) {
         <tr>
           <th className="txt">Base</th>
           <th>Agendados</th>
-          <th>Concluídos</th>
+          {/* As duas colunas são as MESMAS categorias da legenda do gráfico acima, e
+              por isso levam os mesmos nomes do item 8 da planilha da operação: a tabela
+              dizer "Concluídos / Sem sucesso" e a barra ao lado dizer "Produtiva /
+              Improdutiva" seria a tela discordando de si mesma. O plural fica porque
+              aqui a coluna conta visitas, não rotula uma. */}
+          <th>Produtivas</th>
           <th>Por fazer</th>
-          <th>Sem sucesso</th>
+          <th>Improdutivas</th>
           <th>Slots livres</th>
         </tr>
       </thead>
@@ -108,7 +113,7 @@ export function AgendaPorBase({ dados }: { dados: RespostaOperacao }) {
         </BarChart>
       </Grafico>
       <TabelaDasBases bases={dados.agendaPorBase} />
-      <Rodape>Sem sucesso = improdutivo, pendência, desistência ou encerrado sem concluir.</Rodape>
+      <Rodape>Improdutiva = improdutivo, pendência, desistência ou encerrado sem concluir.</Rodape>
     </Cartao>
   );
 }

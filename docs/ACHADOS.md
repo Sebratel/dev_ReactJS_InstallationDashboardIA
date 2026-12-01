@@ -18020,3 +18020,49 @@ que o próprio laço inflava.
 
 O teste do daemon leva 0,8 s a 2,4 s em máquina livre; na corrida que falhou levou 3,3 s.
 A margem do teto de 3 s era de uns 25%, ou seja, nenhuma.
+
+## #278 — a suíte não tem testes instáveis; tem tetos de tempo calibrados para uma máquina vazia (01/12)
+
+O #277 achou dois. Continuando a medir no mesmo dia, com a plataforma do Erick rodando
+na 3100, apareceram mais três — e nenhum deles falha por asserção. **Todos falham por
+tempo**, e todos passam sozinhos:
+
+| Teste | Teto | Quando estourou |
+|---|---|---|
+| `casca.test.ts` · nenhum módulo órfão | 5 s (padrão do Vitest) | 5021 ms, na suíte inteira |
+| `porta.test.ts` · `linhaDeComando` com acento | 15 s (produção, `porta.ts:135`) | 15,7–15,9 s |
+| `cache.test.ts` (arquivo inteiro) | 30 s | 30058 ms |
+| `cache-de-carga-worker.test.ts` | — | 26,4 s |
+| saúde: a fila POR CLASSE | — | 5,9 s e 9,6 s |
+| API responde durante materialização | — | 44,3 s |
+| resposta pré-geração não fica servida | — | 55,7 s |
+
+**A medida que resolve a dúvida:** com a máquina vazia, seis corridas seguidas da suíte
+do backend deram `fail 0`. Com a plataforma no ar na 3100, duas corridas seguidas deram
+3 falhas e 0 falhas. Não é o código que oscila — é quanto processador sobra.
+
+### O que foi consertado aqui, e o que NÃO foi
+
+Consertado: `casca.test.ts`. O teto dele era o padrão de 5 s do Vitest e a busca é O(n²)
+— cada arquivo procurado dentro do texto de todos os outros. Acrescentar UM arquivo em
+`src` (o `filtrosEntreAbas.ts`, do item 15 da planilha) foi o que o empurrou para 5021 ms.
+Teto explícito de 60 s, com o aviso de que o próximo conserto é tornar a busca linear, não
+subir o teto de novo.
+
+**NÃO consertado, de propósito: `porta.ts:135`.** O teto de 15 s ali é de PRODUÇÃO, não de
+teste — é quanto a plataforma espera o PowerShell responder quem é o dono de um processo
+antes de concluir "não é nosso" e recusar subir. O comentário do próprio arquivo conta que
+ele já subiu de 5 s para 15 s em 15/10/2026 pelo mesmo motivo. Subir de novo para acomodar
+uma bancada de teste com duas APIs no ar seria deixar a plataforma mais lenta em produção
+por um problema que só existe aqui. Em CI, onde nenhuma API roda ao lado, ele passa.
+
+### A lição, que é a mesma do #277 em escala maior
+
+Teto de tempo em teste é **guarda contra travamento**, não afirmação sobre desempenho.
+Calibrar o teto pelo tempo que o teste leva numa máquina vazia faz dele uma asserção sobre
+a máquina — e a máquina muda. Quem mede desempenho aqui são as sondas (`npm run probe:*`),
+contra o snapshot de verdade.
+
+E o corolário prático: **uma falha de teste vista uma vez não é "instável" até se provar
+que é.** Três vezes nesta sessão eu chamei de instável algo que tinha nome, teto e motivo
+— bastou repetir com a saída inteira salva e olhar a duração ao lado do nome.

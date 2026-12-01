@@ -84,9 +84,10 @@ export const ORDEM_FAIXAS = ['sem', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6'] as const
  * cálculo e não muda. Por isso renomear aqui é seguro — nenhum filtro, agrupamento ou
  * medida lê este texto.
  *
- * "Em atendimento" e "Em deslocamento" no lugar de "Em execução" e "A caminho" são
- * pedido da Juliana (planilha da operação, 01/12/2026, item 8): são as palavras que a
- * operação fala no rádio, e o técnico entende qual é qual sem traduzir.
+ * Os nomes são os da Liathiele (planilha da operação, 01/12/2026, item 8 — "Agenda De
+ * Hoje Por Base"): «Padronizar as legendas de status para: Produtiva, Improdutiva, Em
+ * atendimento, Em Deslocamento e Sem Ação». São as palavras que a operação usa, e as
+ * cinco caem uma a uma sobre as cinco categorias que já existiam — ver `CATEGORIAS`.
  */
 export const SITUACAO: Record<Situacao, { rotulo: string; cor: string }> = {
   execucao: { rotulo: 'Em atendimento', cor: 'var(--pbi-green)' },
@@ -96,12 +97,28 @@ export const SITUACAO: Record<Situacao, { rotulo: string; cor: string }> = {
   semAgenda: { rotulo: 'Sem agenda hoje', cor: 'var(--pbi-neutro)' },
 };
 
+/**
+ * As cinco categorias de atendimento, com o nome que a operação usa (item 8).
+ *
+ * **O mapeamento não foi suposto, foi lido em `backend/api/src/insights/operacao.ts`**,
+ * onde `categoriaDoAtendimento` decide cada uma. A dúvida real era se "Concluído" queria
+ * dizer "deu certo" ou só "acabou"; a resposta está em `STATUS_SEM_SUCESSO`, a regex que
+ * manda para `semSucesso` e cujo primeiro termo é literalmente `improdutivo`. Logo:
+ *
+ *   concluido   estado 6, ou "A Faturar/Fechado/Encerrado"   → **Produtiva**
+ *   execucao    estado 5 "em execução" ou 7 "chegou"         → **Em atendimento**
+ *   aCaminho    estado 4                                     → **Em deslocamento**
+ *   aguardando  nenhum dos acima; nem começou                → **Sem Ação**
+ *   semSucesso  estado 8, ou improdutivo/pendência/desist…   → **Improdutiva**
+ *
+ * Trocar o texto não mexe em nada: a chave é que classifica, agrupa e colore.
+ */
 export const CATEGORIAS: readonly { k: Categoria; rotulo: string; cor: string }[] = [
-  { k: 'concluido', rotulo: 'Concluído', cor: 'var(--ins-concluido)' },
+  { k: 'concluido', rotulo: 'Produtiva', cor: 'var(--ins-concluido)' },
   { k: 'execucao', rotulo: SITUACAO.execucao.rotulo, cor: SITUACAO.execucao.cor },
   { k: 'aCaminho', rotulo: SITUACAO.aCaminho.rotulo, cor: SITUACAO.aCaminho.cor },
-  { k: 'aguardando', rotulo: 'Aguardando', cor: SITUACAO.aguardando.cor },
-  { k: 'semSucesso', rotulo: 'Sem sucesso', cor: 'var(--pbi-critico)' },
+  { k: 'aguardando', rotulo: 'Sem Ação', cor: SITUACAO.aguardando.cor },
+  { k: 'semSucesso', rotulo: 'Improdutiva', cor: 'var(--pbi-critico)' },
 ];
 
 /** Os papéis de cor dos gráficos, todos tokens. */

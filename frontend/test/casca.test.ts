@@ -318,9 +318,18 @@ test('a barra lateral não deixou restos', () => {
  * dizer "✅ RESOLVIDO" sobre um módulo que ninguém chamava — porque "resolvido" num
  * documento é uma afirmação sobre o código, e ela some sem avisar.
  *
- * Se este teste falhar, a pergunta não é "como faço ele passar": é **por que aquilo
- * foi escrito**. Ou liga, ou apaga. Manter no meio é a pior das três.
+ * Se este teste falhar POR MÓDULO ÓRFÃO, a pergunta não é "como faço ele passar": é
+ * **por que aquilo foi escrito**. Ou liga, ou apaga. Manter no meio é a pior das três.
+ *
+ * **Mas ele também pode falhar por TEMPO, e aí é outra conversa.** A busca é O(n²) de
+ * propósito — cada arquivo procurado dentro do texto de todos os outros —, então cada
+ * módulo novo em `src` a deixa um pouco mais lenta. Com os 5 s padrão do Vitest ela
+ * passou a estourar na suíte inteira (01/12/2026: 5021 ms, logo depois de `src` ganhar
+ * mais um arquivo). O teto abaixo é guarda contra travamento, não medida de desempenho;
+ * o dia em que ele não bastar, o conserto é tornar a busca linear, não subir de novo.
  */
+const TETO_DA_VARREDURA_MS = 60_000;
+
 test('nenhum módulo de frontend/src ficou sem importador', () => {
   const raiz = path.join(web, 'src');
 
@@ -361,4 +370,4 @@ test('nenhum módulo de frontend/src ficou sem importador', () => {
     'módulo sem nenhum importador: ou liga no App, ou apaga — no meio ele apodrece ' +
       'enquanto a documentação continua dizendo que a funcionalidade existe',
   );
-});
+}, TETO_DA_VARREDURA_MS);
