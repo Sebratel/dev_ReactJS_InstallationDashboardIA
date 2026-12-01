@@ -77,7 +77,7 @@ import { ErroDeAcesso, type Mudanca } from './permissoes.ts';
 import { SEM_GRAVACAO, type TipoDeEvento } from './eventos-seguranca.ts';
 import { verificaIdToken, type VerificadorDeToken } from './auth-google.ts';
 import { verificaIdTokenFirebase, type BuscaCertificados } from './auth-firebase.ts';
-import { calculaPagina, segmentacaoDe, visualIndisponivel, LINHAS_MAXIMO, LINHAS_MAXIMO_EXPORT, LINHAS_PADRAO, TERMO_MAXIMO, type Janela, type PaginaCalculada, type VisualCalculado } from './calcula.ts';
+import { calculaPagina, colunasQueRecortam, segmentacaoDe, visualIndisponivel, LINHAS_MAXIMO, LINHAS_MAXIMO_EXPORT, LINHAS_PADRAO, TERMO_MAXIMO, type Janela, type PaginaCalculada, type VisualCalculado } from './calcula.ts';
 import { idDaPaginaAoVivo, idDosForaDoAoVivo, idDosSeletores, type PeriodoAoVivo } from '../../packages/ao-vivo/src/periodo.ts';
 import { calculaNoDiretorio, juntaPaginas } from './pagina-ao-vivo.ts';
 import { carregaLayout } from '../../tools/layout/src/valida.ts';
@@ -2163,6 +2163,14 @@ export class Servidor {
         id: d.id,
         nome: d.name,
         visuais: (d.visuals ?? []).length,
+        // As colunas que esta página sabe recortar — o que a tela precisa para LEVAR o
+        // filtro de uma aba para a outra (pedido da operação, 01/12/2026, item 15) sem
+        // mandar filtro que a página de destino não oferece.
+        //
+        // Sai da spec, que já está em memória: nenhuma leitura de disco, nenhum cálculo.
+        // Hierarquia de data e segmentação que não filtra ficam de fora, porque filtro
+        // levado tem de ser filtro que a pessoa consegue ver e desfazer no destino.
+        colunas: colunasQueRecortam(d),
         // Uma página que não tem snapshot não vai carregar; dizer isso na lista
         // poupa um erro por clique.
         pronta: this.queriesDe(d).every((q) => emDisco.has(q)),

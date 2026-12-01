@@ -18,7 +18,8 @@
 
 import { useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import type { FiltroDaTela, Valor } from '../services/dashboardService.ts';
+import type { DashboardDaLista, FiltroDaTela, Valor } from '../services/dashboardService.ts';
+import { filtrosAoTrocarDeAba } from '../utils/filtrosEntreAbas.ts';
 import { filtrosPadrao } from '../utils/filtrosPadrao.ts';
 import {
   alternaAlvos,
@@ -38,7 +39,10 @@ export interface EstadoDaTela {
   clicados: CampoClicado[];
   /** Filtros da URL que não decodificaram. A tela avisa em vez de calar. */
   invalidos: string[];
-  /** Troca de aba: o filtro padrão da página nova, sem clicados. Substitui. */
+  /**
+   * Troca de aba: o padrão da página nova MAIS o que ela também sabe recortar do que
+   * estava valendo (`utils/filtrosEntreAbas.ts`). Sem clicados. Substitui.
+   */
   escolhe: (id: string) => void;
   /**
    * A URL não trouxe página: abre esta, mantendo o filtro que o link trouxe (ou o
@@ -108,7 +112,11 @@ export function aplicaSeletor(
   };
 }
 
-export function useEstadoDaTela(): EstadoDaTela {
+/**
+ * @param paginas a lista da API. Serve só para saber o que a aba de DESTINO recorta, na
+ *   troca de aba. Vazia (a lista ainda não chegou) herda nada — falha fechado.
+ */
+export function useEstadoDaTela(paginas: readonly DashboardDaLista[] = []): EstadoDaTela {
   const { search, pathname } = useLocation();
   const navigate = useNavigate();
   const rota = useMemo(() => leRota(search, pathname), [search, pathname]);
@@ -131,7 +139,14 @@ export function useEstadoDaTela(): EstadoDaTela {
     [navigate],
   );
 
-  const escolhe = useCallback((id: string) => vai(id, filtrosPadrao(id), [], false), [vai]);
+  const escolhe = useCallback(
+    (id: string) => {
+      // Lê a URL NA HORA, como as outras ações — ver o cabeçalho.
+      const destino = paginas.find((pagina) => pagina.id === id);
+      void vai(id, filtrosAoTrocarDeAba(agora().filtros, filtrosPadrao(id), destino?.colunas), [], false);
+    },
+    [vai, paginas],
+  );
 
   const iniciaEm = useCallback(
     (id: string) => {

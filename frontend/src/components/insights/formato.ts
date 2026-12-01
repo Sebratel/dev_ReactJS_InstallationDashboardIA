@@ -77,9 +77,20 @@ export const FAIXA_NOME: Record<Desfecho, string> = {
 };
 export const ORDEM_FAIXAS = ['sem', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6'] as const;
 
+/**
+ * O NOME que a operação usa, por situação.
+ *
+ * O rótulo é só exibição: quem decide é a CHAVE (`execucao`, `aCaminho`…), que vem do
+ * cálculo e não muda. Por isso renomear aqui é seguro — nenhum filtro, agrupamento ou
+ * medida lê este texto.
+ *
+ * "Em atendimento" e "Em deslocamento" no lugar de "Em execução" e "A caminho" são
+ * pedido da Juliana (planilha da operação, 01/12/2026, item 8): são as palavras que a
+ * operação fala no rádio, e o técnico entende qual é qual sem traduzir.
+ */
 export const SITUACAO: Record<Situacao, { rotulo: string; cor: string }> = {
-  execucao: { rotulo: 'Em execução', cor: 'var(--pbi-green)' },
-  aCaminho: { rotulo: 'A caminho', cor: 'var(--ins-ouro-escuro)' },
+  execucao: { rotulo: 'Em atendimento', cor: 'var(--pbi-green)' },
+  aCaminho: { rotulo: 'Em deslocamento', cor: 'var(--ins-ouro-escuro)' },
   aguardando: { rotulo: 'Aguardando próximo', cor: 'var(--pbi-muted)' },
   agendaConcluida: { rotulo: 'Agenda concluída', cor: 'var(--ins-concluido)' },
   semAgenda: { rotulo: 'Sem agenda hoje', cor: 'var(--pbi-neutro)' },
@@ -87,8 +98,8 @@ export const SITUACAO: Record<Situacao, { rotulo: string; cor: string }> = {
 
 export const CATEGORIAS: readonly { k: Categoria; rotulo: string; cor: string }[] = [
   { k: 'concluido', rotulo: 'Concluído', cor: 'var(--ins-concluido)' },
-  { k: 'execucao', rotulo: 'Em execução', cor: SITUACAO.execucao.cor },
-  { k: 'aCaminho', rotulo: 'A caminho', cor: SITUACAO.aCaminho.cor },
+  { k: 'execucao', rotulo: SITUACAO.execucao.rotulo, cor: SITUACAO.execucao.cor },
+  { k: 'aCaminho', rotulo: SITUACAO.aCaminho.rotulo, cor: SITUACAO.aCaminho.cor },
   { k: 'aguardando', rotulo: 'Aguardando', cor: SITUACAO.aguardando.cor },
   { k: 'semSucesso', rotulo: 'Sem sucesso', cor: 'var(--pbi-critico)' },
 ];

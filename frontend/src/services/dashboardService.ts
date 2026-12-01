@@ -40,6 +40,14 @@ export interface DashboardDaLista {
    * Opcional porque uma API anterior a 18/09/2026 não manda o campo.
    */
   tooltip?: boolean;
+  /**
+   * As colunas que esta página sabe recortar — o que permite levar o filtro de uma aba
+   * para a outra sem mandar filtro que o destino não mostra (`utils/filtrosEntreAbas.ts`).
+   *
+   * Opcional porque uma API anterior a 01/12/2026 não manda o campo; sem ele a tela não
+   * herda nada, que é o comportamento de antes.
+   */
+  colunas?: { tabela: string; coluna: string }[];
 }
 
 export interface Segmentacao {

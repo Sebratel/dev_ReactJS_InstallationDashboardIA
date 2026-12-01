@@ -11,10 +11,14 @@ import { Dataset, type Row } from '../../packages/measure-engine/src/dataset.ts'
 import { Evaluator } from '../../packages/measure-engine/src/evaluator.ts';
 import { makeDate } from '../../packages/measure-engine/src/value.ts';
 import type { CampoSpec, DashboardSpec, VisualSpec } from '../../packages/widget-engine/src/spec.ts';
-import { calculaPagina, segmentacaoDe, LINHAS_PADRAO, tipoDe } from '../src/calcula.ts';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadDashboards } from '../../packages/widget-engine/src/spec.ts';
+import { calculaPagina, colunasQueRecortam, segmentacaoDe, LINHAS_PADRAO, tipoDe } from '../src/calcula.ts';
 import { TIPO_DE_TELA } from '../../packages/widget-engine/src/filtro-url.ts';
 
 const AGORA = makeDate(2026, 8, 7);
+const RAIZ_DO_REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 function col(name: string, extra: Partial<ModelColumn> = {}): ModelColumn {
   return { name, type: null, format: null, sourceColumn: null, calculated: false, dax: null, ...extra };
@@ -721,4 +725,77 @@ test('o mesmo id de visual em outra página continua obedecendo o seletor', () =
   const p = calculaPagina(outra, montarCalendario());
   assert.equal(valorDe(p, ID_PREVISAO), 10, 'sem isenção declarada para esta página');
   assert.equal(p.visuais.find((v) => v.id === ID_PREVISAO)!.nota, undefined);
+});
+
+/**
+ * **`colunasQueRecortam` — o contrato que a troca de aba usa.**
+ *
+ * A tela leva o filtro de uma aba para a outra levando SÓ o que o destino sabe
+ * recortar (`frontend/src/utils/filtrosEntreAbas.ts`, pedido da operação item 15).
+ * Esta lista é a fonte disso. Se hierarquia de data passar a entrar aqui, a aba nova
+ * herda o mês da aba velha — e `agendamento-field` volta a abrir em mês fechado, com a
+ * matriz de previsão vazia (`filtros-padrao.ts`).
+ */
+function visualDeSegmentacao(id: string, entity: string, property: string): VisualSpec {
+  return {
+    id, type: 'slicer', position: { x: 0, y: 0, width: 1, height: 1 },
+    entities_used: [], filters: [], filters_vazios: 0,
+    fields: [{ role: 'Values', kind: 'column', entity, property, name: property }],
+  };
+}
+
+function paginaCom(visuals: VisualSpec[]): DashboardSpec {
+  return { id: 'p', name: 'P', visuals } as DashboardSpec;
+}
+
+test('colunasQueRecortam lista as colunas de segmentação, sem repetir', () => {
+  const colunas = colunasQueRecortam(
+    paginaCom([
+      visualDeSegmentacao('a', 'PROTOCOLOS PRODUTIVIDADE', 'INSTALADOR'),
+      visualDeSegmentacao('b', 'PROTOCOLOS PRODUTIVIDADE', 'GESTOR'),
+      visualDeSegmentacao('c', 'PROTOCOLOS PRODUTIVIDADE', 'INSTALADOR'),
+    ]),
+  );
+  assert.deepEqual(colunas, [
+    { tabela: 'PROTOCOLOS PRODUTIVIDADE', coluna: 'INSTALADOR' },
+    { tabela: 'PROTOCOLOS PRODUTIVIDADE', coluna: 'GESTOR' },
+  ]);
+});
+
+test('colunasQueRecortam ignora o que não é segmentação', () => {
+  const cartao: VisualSpec = {
+    id: 'k', type: 'card', position: { x: 0, y: 0, width: 1, height: 1 },
+    entities_used: [], filters: [], filters_vazios: 0, fields: [],
+  };
+  assert.deepEqual(colunasQueRecortam(paginaCom([cartao])), []);
+});
+
+/**
+ * **A hierarquia de data NÃO entra — é o que protege a paridade.**
+ *
+ * Ela é um controle de drill Ano > Mês > Dia. Deixá-la entrar faria a troca de aba
+ * herdar o período, e cada página tem o período padrão que o Power BI original tem,
+ * por motivo escrito em `filtros-padrao.ts`.
+ */
+test('colunasQueRecortam deixa a hierarquia de data de fora', () => {
+  const arvore: VisualSpec = {
+    id: 'd', type: 'slicer', position: { x: 0, y: 0, width: 1, height: 1 },
+    entities_used: [], filters: [], filters_vazios: 0,
+    fields: [
+      { role: 'Values', kind: 'hierarchy_level', entity: 'CALENDARIO INSTALADO', property: 'DATA INSTALADO', level: 'Ano', name: 'Ano', active: true },
+      { role: 'Values', kind: 'hierarchy_level', entity: 'CALENDARIO INSTALADO', property: 'DATA INSTALADO', level: 'Mês', name: 'Mês', active: true },
+    ],
+  };
+  assert.deepEqual(colunasQueRecortam(paginaCom([arvore])), []);
+});
+
+test('colunasQueRecortam vale para as specs de verdade: a Premiação oferece INSTALADOR', () => {
+  const dashboards = loadDashboards(path.join(RAIZ_DO_REPO, 'backend', 'specs'));
+  const premiacao = dashboards.find((d) => d.id === 'premiacao-instalacao');
+  assert.ok(premiacao, 'a página premiacao-instalacao tem de existir');
+  const colunas = colunasQueRecortam(premiacao);
+  assert.ok(
+    colunas.some((c) => c.tabela === 'PROTOCOLOS PRODUTIVIDADE' && c.coluna === 'INSTALADOR'),
+    'o filtro de Instalador JÁ EXISTE na Premiação (pedido 9 da operação) — se sumir, a planilha volta a pedir',
+  );
 });

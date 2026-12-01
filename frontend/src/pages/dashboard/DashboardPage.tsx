@@ -74,6 +74,13 @@ export function DashboardPage() {
   const clienteDeConsultas = useQueryClient();
   const { conferencia } = useModo();
   const expirou = useSessaoStore((sessao) => sessao.expirou);
+  // **O estado do servidor mora no React Query** (fase 2): a lista de páginas, a forma
+  // de cada uma, a abertura e a saúde. Ver `hooks/useDadosDaTela.ts`.
+  //
+  // A lista vem ANTES do estado da tela porque a troca de aba precisa saber o que a aba
+  // de DESTINO recorta, para levar o filtro até ela (`utils/filtrosEntreAbas.ts`).
+  const dashboardsQ = useDashboards();
+  const paginas = useMemo(() => dashboardsQ.data ?? [], [dashboardsQ.data]);
   const {
     atual,
     filtros,
@@ -84,7 +91,7 @@ export function DashboardPage() {
     mudaFiltro,
     aoFiltrarAlvos,
     limpaFiltros,
-  } = useEstadoDaTela();
+  } = useEstadoDaTela(paginas);
 
   const especieDaAba = classificaAba(atual);
   const noRelatorio = ehAbaDoRelatorio(especieDaAba);
@@ -93,12 +100,8 @@ export function DashboardPage() {
   const paginaDoDado = noRelatorio ? atual : null;
   const buscandoInsights = useIsFetching({ queryKey: CHAVE_INSIGHTS }) > 0;
 
-  // **O estado do servidor mora no React Query** (fase 2): a lista de páginas, a forma
-  // de cada uma, a abertura e a saúde. Ver `hooks/useDadosDaTela.ts`.
-  const dashboardsQ = useDashboards();
   // Menu, aba Configurações e cache seguem os acessos desta conta sem F5.
   useAcessosAoVivo();
-  const paginas = useMemo(() => dashboardsQ.data ?? [], [dashboardsQ.data]);
   const layoutQ = useLayout(paginaDoDado);
   const layout = layoutQ.data ?? null;
   const paginaQ = usePaginaAberta(paginaDoDado, layoutQ.data, filtros, clicados);
