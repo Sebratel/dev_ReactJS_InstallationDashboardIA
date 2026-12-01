@@ -76,6 +76,7 @@
     "bench:identidade-por-id": "node --max-old-space-size=8192 backend/tools/bench/src/identidade-por-id.ts",
     "bench:leitor-coluna": "node --max-old-space-size=8192 backend/tools/bench/src/leitor-coluna.ts",
     "paridade": "node backend/tools/paridade/src/index.ts",
+    "worktree:prepara": "node backend/tools/worktree/src/index.ts",
     "layout:extrai": "node --max-old-space-size=8192 backend/tools/layout/src/extrai.ts",
     "layout:valida": "node backend/tools/layout/src/valida-cli.ts",
     "layout:golden": "node --max-old-space-size=8192 backend/tools/layout/src/golden.ts",

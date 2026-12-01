@@ -17738,9 +17738,9 @@ regex de backtracking daqui para frente reprova no CI sozinho, sem depender de r
 
 Chegou uma planilha com **15 pedidos** de três pessoas da operação (Cerqueira, Liathiele,
 Juliana) sobre as telas do relatório. O Erick pediu a análise de viabilidade ANTES de
-aplicar. A análise mudou o que era para ser feito: **4 pedidos já estavam atendidos** (no
-todo ou em parte), **1 era bug nosso de verdade**, **3 dependem de decisão de negócio** e
-**3 dependem de dado que não existe**.
+aplicar. A análise mudou o que era para ser feito. Dos 15: **6 já estavam atendidos** (no todo ou
+em parte), **1 era bug nosso de verdade**, **3 dependem de decisão de negócio**, **3
+dependem de dado que não existe** e **2 dependem de uma pergunta de volta a quem pediu**.
 
 ### O bug que era bug: o rodapé do tooltip somava eixos diferentes
 
@@ -17773,8 +17773,9 @@ um tipo só faz página com filtro parecer página sem filtro.
 
 Com a varredura certa, **toda página citada já tinha o filtro**; nenhuma ganhou recorte
 novo. `COLUNAS_EM_CHIPS` (`segmentacoesDaTela.ts`) passou de um par para quatro, medidos
-nos goldens: `PROTOCOLOS GERAL` 8 distintos, `PROTOCOLOS` 8, `PROTOCOLOS PRODUTIVIDADE`
-11, `REINCIDÊNCIA[protocol_type]` 10 — a mesma ordem de grandeza do caso original.
+nos goldens: `PROTOCOLOS GERAL` 8 distintos, `PROTOCOLOS PRODUTIVIDADE` 11 e
+`REINCIDÊNCIA[protocol_type]` 10 — e `PROTOCOLOS` 8 por DEDUÇÃO, não por medição
+(ela não tem golden; é `DISTINCT` da primeira). Ver #276 — a mesma ordem de grandeza do caso original.
 
 De quebra, a entrada de `PROTOCOLOS` atende o pedido da Liathiele de filtrar o BACKLOG por
 tipo de solicitação: aquela dimensão está ligada às **duas** tabelas do gráfico (`BACKLOG
@@ -17786,7 +17787,14 @@ A barra desenha UMA fileira de chips. Nenhuma página tem dois candidatos hoje (
 lista": sem isso, o dia em que duas caírem na mesma página, a segunda não viraria chip nem
 dropdown — sumiria da tela. Recorte invisível é pior que recorte a mais.
 
-### Dois pedidos, um controle
+### Dois pedidos, um controle — ERRADO, ver #276
+
+> **Corrigido em #276 (01/12).** A `visao-geral` JÁ tinha o filtro de instalação
+> (`d3f5075f753555c500ed`, um `advancedSlicerVisual` chamado "STATUS INSTALAÇÃO",
+> sobre `PROTOCOLOS GERAL[STATUS PROTOCOLO]`). O slicer nativo descrito abaixo era
+> DUPLICATA e foi removido. Os dois pedidos já estavam atendidos. O texto abaixo
+> fica como registro do erro e da causa dele.
+
 
 A Juliana pediu três filtros de status na Visão Geral; a Liathiele pediu ver só instalação
 concluída. É a **mesma coluna**. A página já segmentava `PROTOCOLOS GERAL[STATUS]` (o
@@ -17857,3 +17865,79 @@ atendimento" e `A caminho` para "Em deslocamento" são renomeação pura. `Concl
 "Produtiva" **não é**: `concluido` é status sistêmico (`A Faturar`, `Fechado`, `Encerrado`)
 ou alocação de patrimônio hoje, e um atendimento concluído pode ser improdutivo. Trocar o
 rótulo sem trocar a regra faz o número mentir com cara de certo.
+
+## #276 — correções do #275: um visual duplicado que subiu, e o snapshot com `calendar` obsoleta desde 24/11 (01/12)
+
+Auditoria do próprio #275, feita a pedido do Erick depois que ele cobrou. Achou três
+coisas: um visual **duplicado** que foi para `staging`, duas afirmações erradas no
+texto, e um estado do snapshot que não tem nada a ver com os pedidos mas trava páginas.
+
+### O duplicado: a Visão Geral JÁ tinha o filtro de instalação
+
+O #275 diz que `visao-geral` segmentava só `PROTOCOLOS GERAL[STATUS]` (o sistêmico) e
+que faltava a calculada `STATUS PROTOCOLO` (Instalado / Não Instalado). **Falso.** A
+página já tem `d3f5075f753555c500ed`, um `advancedSlicerVisual` intitulado "STATUS
+INSTALAÇÃO", exatamente sobre `PROTOCOLOS GERAL[STATUS PROTOCOLO]`.
+
+O slicer nativo `vg-status-instalacao` era, portanto, um segundo controle para a mesma
+coluna — dois botões idênticos na barra. Foi **removido**, junto com a entrada no
+`ocultos` do layout e os testes que o cobravam.
+
+**A causa é a mesma do erro anterior, e é o que torna este caso instrutivo.** Segmentação
+pode ser `slicer` **ou** `advancedSlicerVisual`. A primeira varredura das specs procurou
+só `type: slicer`; isso já tinha produzido a conclusão errada sobre o Relatório do Mês, e
+foi corrigido. Mas **as conclusões tiradas antes, com a ferramenta defeituosa, não foram
+refeitas** — e a da `visao-geral` era uma delas. Corrigir a ferramenta não corrige o que
+já foi concluído com ela: depois de achar um erro de método, o trabalho é reexaminar tudo
+que saiu dele, não só seguir em frente com o método novo.
+
+Consequência prática para a planilha: o pedido da Liathiele ("ver só instalação
+concluída") e o 2º dos três status da Juliana **já estavam atendidos**. Ninguém precisa
+fazer nada.
+
+### Duas afirmações erradas no #275
+
+1. "distintos **medidos** nos goldens: `PROTOCOLOS` 8". Não existe `protocolos.golden.json`.
+   O 8 está certo — a tabela é `DISTINCT('PROTOCOLOS GERAL'[TIPO DE PROTOCOLO])`, e essa
+   foi medida —, mas é **dedução**, não medição. O comentário em `segmentacoesDaTela.ts`
+   agora marca qual número é qual.
+2. A conta "4 já atendidos, 1 bug, 3 decisão, 3 dado" soma **11 de 15**.
+
+### O snapshot está com `calendar` obsoleta desde 24/11 — e isso não é dos pedidos
+
+Ao subir a API numa cópia do snapshot, `relatorio-do-mes` e `agendamento-field` entram em
+laço de recusa. A mensagem da API é exata:
+
+```
+Snapshot desatualizado: 'calendar' foi congelada em 2026-11-24T11:36:24Z, antes da
+materialização mais recente de 'FIELD AGENDA', de que ela nasce (2026-11-24T11:38:39Z).
+Rode: npm run snapshot:calculadas -- --tabela="calendar"
+```
+
+Dois minutos de diferença, parados desde 24/11. Em produção não aparece porque o refresh
+recongela a cada ciclo; aparece em qualquer runtime com `--sem-refresh`.
+
+**E o conserto sugerido pela própria mensagem não roda offline:** congelar `calendar`
+avalia `FIELD AGENDA[Relato]`, e a FIELD AGENDA completa não está no snapshot
+(`completa_no_snapshot: false`, `projecao.yaml`). Sem fonte/SRD, não há como recongelar —
+o que também significa que **não dá para validar essas páginas na tela sem VPN**.
+
+### O que isto custou, e o que fica
+
+Antes de descobrir as flags, a API foi subida de uma worktree com o `snapshot/` em
+**junção** para o do checkout principal. O agendador de refresh vive dentro da API e
+começa a gravar no arranque: em um minuto regravou `apuracao-premiacao`,
+`backlog-instalacao`, `capacidade-equipe` e `consolidado-clientes`, mais
+`refresh-status.json` (que ficou com `falhasConsecutivas: 1` nos três grupos, porque o
+processo foi morto no meio). Os quatro `.jsonl.gz` passam no `gzip -t`, e **nenhuma
+calculada depende deles** — conferido com `queriesDeOrigemDaCalculada` —, então não houve
+inconsistência; a trava órfã foi removida.
+
+As três flags que evitariam tudo isso **já existiam**: `--sem-refresh`, `--sem-poller`,
+`--sem-login`. O erro foi não ler as opções antes de subir.
+
+Daí nasceu `npm run worktree:prepara` (`backend/tools/worktree/`): copia o snapshot para
+a worktree e **recusa** as condições perigosas — destino que é link em vez de cópia, porta
+já ocupada, destino igual à origem. As decisões ficam em `regras.ts`, puras e testadas;
+o `index.ts` só lê disco e obedece. A trava de materialização não entra na cópia, porque
+chegaria apontando o PID de outro dono.

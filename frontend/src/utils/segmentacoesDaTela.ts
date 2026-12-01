@@ -29,20 +29,28 @@ export interface SegmentacoesDaTela {
  * páginas segmentam. Toda página citada por ele JÁ TINHA o filtro; nenhuma ganhou
  * recorte novo aqui, só trocou o menu suspenso pela fileira de botões.
  *
- * Distintos medidos nos goldens em 01/12/2026 (`profiledRows` de 1.457 a 5.000):
+ * Valores distintos em 01/12/2026 — MEDIDOS nos goldens (`profiledRows` de 1.457 a
+ * 5.000 linhas), menos onde está escrito que é dedução:
  *
- *   PROTOCOLOS GERAL[TIPO DE PROTOCOLO]          8   (o caso original)
- *   PROTOCOLOS[TIPO DE PROTOCOLO]                8   (Relatório do Mês — a DIMENSÃO,
- *                                                     `DISTINCT('PROTOCOLOS GERAL'
- *                                                     [TIPO DE PROTOCOLO])`)
- *   PROTOCOLOS PRODUTIVIDADE[TIPO DE PROTOCOLO]  11  (Diário Instalação)
- *   REINCIDÊNCIA[protocol_type]                  10  (Manutenção Inicial)
+ *   PROTOCOLOS GERAL[TIPO DE PROTOCOLO]          8   medido  (o caso original)
+ *   PROTOCOLOS[TIPO DE PROTOCOLO]                8   DEDUZIDO (Relatório do Mês)
+ *   PROTOCOLOS PRODUTIVIDADE[TIPO DE PROTOCOLO]  11  medido  (Diário Instalação)
+ *   REINCIDÊNCIA[protocol_type]                  10  medido  (Manutenção Inicial)
+ *
+ * `PROTOCOLOS` não tem golden — ela é `DISTINCT('PROTOCOLOS GERAL'[TIPO DE PROTOCOLO])`
+ * (`_catalog/tables/protocolos.spec.yaml`), então os 8 saem da linha de cima por
+ * definição, não de uma contagem. A diferença está escrita porque medição e dedução não
+ * envelhecem igual: se um dia a dimensão ganhar filtro próprio, o número de cima
+ * continua certo e este para de valer.
  *
  * **Cuidado ao varrer as specs por estas colunas:** a segmentação pode ser do tipo
  * `slicer` OU `advancedSlicerVisual` (as duas estão em `SEGMENTACOES`, em
- * `backend/api/src/calcula.ts`). Procurar só por `slicer` faz as páginas mais novas
- * parecerem não ter filtro nenhum — foi o que aconteceu na primeira leitura deste
- * pedido, e levou à conclusão errada de que o Relatório do Mês não segmentava tipo.
+ * `backend/api/src/calcula.ts`). Procurar só por `slicer` deixa de fora metade das
+ * páginas. Isso custou DOIS erros no mesmo dia: primeiro a conclusão de que o Relatório
+ * do Mês não segmentava tipo; depois, já sabendo do `advancedSlicerVisual`, um slicer
+ * nativo duplicado na `visao-geral` — porque a conclusão sobre aquela página tinha sido
+ * tirada com a varredura defeituosa e não foi refeita. Corrigir a ferramenta não corrige
+ * o que já foi concluído com ela.
  *
  * A entrada de `PROTOCOLOS` ainda atende, de quebra, o pedido da Liathiele de
  * "segmentação/filtro por tipo de solicitação" no BACKLOG: aquela dimensão está

@@ -53,16 +53,6 @@ faixas:
         span: 4
         render: columnChart
 ocultos:
-  # Visual NATIVO (backend/specs/visuais-novos/visao-geral.yaml), 01/12/2026.
-  # "Oculto" aqui quer dizer "não é card da grade": ele vira controle na barra de
-  # filtros, pelo mesmo caminho dos outros slicers da página — a barra lê as
-  # segmentações da SPEC (`servidor.ts`, rota de layout), não desta lista.
-  - visual: vg-status-instalacao
-    porque: >-
-      vira controle de filtro na barra (segmentação), não card da grade — separa
-      "foi instalado?" (STATUS PROTOCOLO: Instalado/Não Instalado) de "em que ponto
-      do fluxo está?" (STATUS), que a página já segmentava. Pedido da Juliana e da
-      Liathiele em 01/12/2026.
   - visual: 2ce6f3783f48638594d6
     porque: >-
       card "Hora mais recente" duplica a informação que o cabeçalho já mostra
