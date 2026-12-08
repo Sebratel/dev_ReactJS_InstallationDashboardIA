@@ -219,3 +219,19 @@ CREATE TABLE IF NOT EXISTS DB_InstallationDashboard.business_goals (
 -- para que rodar o schema de novo NÃO desfaça o que um gestor já tiver gravado.
 INSERT IGNORE INTO DB_InstallationDashboard.business_goals (goal_id, goal_value, updated_by)
 VALUES ('meta_mes', 2583, 'schema.sql');
+
+-- Metas mensais por competência (07/12/2026 — sem apagar `business_goals`).
+-- Evita que salvar a meta de um mês novo substitua o histórico dos meses passados.
+-- `goal_value` em DECIMAL(12,4) para suportar também metas percentuais no futuro.
+CREATE TABLE IF NOT EXISTS DB_InstallationDashboard.business_goals_monthly (
+  goal_id     VARCHAR(64)   NOT NULL,
+  month       CHAR(7)       NOT NULL,
+  goal_value  DECIMAL(12,4) NOT NULL,
+  updated_at  DATETIME(3)   NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  updated_by  VARCHAR(254)  NOT NULL,
+  PRIMARY KEY (goal_id, month)
+) ENGINE = InnoDB;
+
+-- Carga inicial: meta vigente de novembro/2026 (2566). `IGNORE` preserva edições posteriores.
+INSERT IGNORE INTO DB_InstallationDashboard.business_goals_monthly (goal_id, month, goal_value, updated_by)
+VALUES ('meta_mes', '2026-11', 2566, 'schema.sql');

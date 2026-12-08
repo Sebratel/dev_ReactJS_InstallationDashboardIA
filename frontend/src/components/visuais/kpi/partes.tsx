@@ -34,14 +34,20 @@ export function NomeDoKpi(props: { children: ReactNode; title?: string }) {
   );
 }
 
-export function ValorDoKpi(props: { children: ReactNode; vazio?: boolean; destaque?: boolean }) {
+export function ValorDoKpi(props: {
+  children: ReactNode;
+  vazio?: boolean;
+  textual?: boolean;
+  destaque?: boolean;
+}) {
   return (
     <div
       className={juntarClasses(
         'text-[clamp(20px,3.1vh,30px)] leading-[1.05] font-semibold whitespace-nowrap text-pbi-primary-texto tabular-nums',
-        props.vazio && 'text-[16px] text-pbi-neutro',
+        props.vazio && !props.textual && 'text-[16px] text-pbi-neutro',
+        props.textual && 'text-[13.5px] leading-[1.25] font-medium whitespace-normal text-pbi-muted',
         // Depois do vazio: no CSS antigo o tamanho do destaque vencia o do vazio.
-        props.destaque && 'text-[clamp(24px,3.8vh,38px)]',
+        props.destaque && !props.textual && 'text-[clamp(24px,3.8vh,38px)]',
       )}
     >
       {props.children}

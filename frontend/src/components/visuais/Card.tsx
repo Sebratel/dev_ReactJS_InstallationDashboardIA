@@ -4,6 +4,7 @@ import type { DadosDeCard, VisualCalculado } from '../../services/dashboardServi
 import { formata } from '../../utils/formato.ts';
 import { useModo } from '../../context/ModoContext.tsx';
 import { IdVisual } from '../ui/IdVisual.tsx';
+import { TEXTO_SEM_META } from './kpi/dadosDoKpi.ts';
 import { LinhaDoKpi, NomeDoKpi, ValorDoKpi } from './kpi/partes.tsx';
 
 export function Card({ visual }: { visual: VisualCalculado }) {
@@ -11,6 +12,7 @@ export function Card({ visual }: { visual: VisualCalculado }) {
   const dadosDoCard = visual.dados as DadosDeCard | undefined;
   if (!dadosDoCard) return null;
   const formatado = formata(dadosDoCard.valor, dadosDoCard.tipoDoValor);
+  const semMeta = formatado.vazio && dadosDoCard.origem?.measure === '# META';
   const filtros = dadosDoCard.filtros ?? [];
 
   // A origem some da tela quando o card está certo e aparece quando alguém duvida
@@ -23,7 +25,9 @@ export function Card({ visual }: { visual: VisualCalculado }) {
 
   return (
     <section className="cartao" data-visual>
-      <ValorDoKpi vazio={formatado.vazio}>{formatado.texto}</ValorDoKpi>
+      <ValorDoKpi vazio={formatado.vazio} textual={semMeta}>
+        {semMeta ? TEXTO_SEM_META : formatado.texto}
+      </ValorDoKpi>
       <NomeDoKpi>{dadosDoCard.nome ?? '(sem rótulo)'}</NomeDoKpi>
       {filtros.length ? (
         <LinhaDoKpi tom="filtros" title="Segmentações que afetam este número">

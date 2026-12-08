@@ -74,3 +74,90 @@ visuals:
     embaixo. Pedido da Juliana em 01/12/2026. Borda herdada da medida: aos DOMINGOS ela
     devolve BLANK de propósito (`IF(WEEKDAY(Hoje,2)=7, BLANK(), ...)`), então o card
     nasce vazio no domingo — igual ao `# BACKLOG` ao lado, que divide por ele.'
+- id: mes-backlog-historico-diario
+  type: clusteredColumnChart
+  title: "HISTÓRICO DE BACKLOG DIÁRIO (ÚLTIMOS 60 DIAS)"
+  entities_used:
+  - BACKLOG AGENDADO FUTURO
+  - "BACKLOG INSTALAÇÃO"
+  - CALENDARIO AGENDAMENTO
+  fields:
+  - role: Category
+    kind: hierarchy_level
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    hierarchy: Hierarquia de datas
+    level: Ano
+    name: Dates Ano
+    active: true
+  - role: Category
+    kind: hierarchy_level
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    hierarchy: Hierarquia de datas
+    level: "Mês"
+    name: "Dates Mês"
+    active: true
+  - role: Category
+    kind: hierarchy_level
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    hierarchy: Hierarquia de datas
+    level: Dia
+    name: Dates Dia
+    active: true
+  - role: Y
+    kind: aggregation
+    entity: "BACKLOG INSTALAÇÃO"
+    property: TOTAL
+    aggregation: sum
+    aggregation_code: 0
+    name: Abertos
+    active: null
+  - role: Y
+    kind: aggregation
+    entity: BACKLOG AGENDADO FUTURO
+    property: data_carga
+    aggregation: count_non_null
+    aggregation_code: 5
+    name: Agendados
+    active: null
+  filters:
+  - name: hist-backlog-60-dias
+    type: RelativeDate
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    conditions:
+    - op: between_relativo
+      property: Data Agendado
+      lower:
+        anchor_kind: agora
+        anchor: null
+        truncate: day
+        truncate_code: 0
+        offsets:
+        - amount: -60
+          time_unit: day
+          time_unit_code: 0
+        - amount: 1
+          time_unit: day
+          time_unit_code: 0
+      upper:
+        anchor_kind: agora
+        anchor: null
+        truncate: day
+        truncate_code: 0
+        offsets: []
+  - name: hist-backlog-sem-domingo
+    type: Categorical
+    entity: CALENDARIO AGENDAMENTO
+    property: DiaDaSemana
+    conditions:
+    - op: not_in
+      values:
+      - domingo
+  filters_vazios: 0
+  porque: 'visão histórica do backlog diário consolidado nos últimos 60 dias (Abertos ×
+    Agendados por dia, excluindo domingos e sem datas futuras vazias), preservando o
+    gráfico BACKLOG original de 7 dias intacto e obedecendo o filtro em chips de Tipo de
+    Solicitação. Pedido #5 (Liathiele), aprovado pelo Erick em 08/12/2026.'

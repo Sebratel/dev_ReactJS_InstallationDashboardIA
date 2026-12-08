@@ -5,13 +5,10 @@
 // todos os filtros selecionados somem. Isso obriga a refazer a seleção toda vez durante
 // o acompanhamento da operação, causando retrabalho e perda de agilidade.»
 //
-// **O que do pedido NÃO está aqui, e por quê.** O mesmo item termina com «Os filtros
-// devem voltar ao padrão apenas quando o usuário atualizar a página do navegador
-// (F5/Refresh) ou fechar a guia». Isso NÃO foi feito, e não por esquecimento: aqui o
-// estado mora na URL (`useEstadoDaTela.ts`), então F5 mantém o filtro — é o que faz um
-// link com recorte abrir recortado para quem recebe. Fazer F5 limpar significaria
-// descartar os parâmetros na abertura, e aí mandar uma tela filtrada por WhatsApp
-// deixaria de funcionar. Trocar uma coisa pela outra é decisão de quem usa, não minha.
+// **Memória da sessão da aba (08/12/2026 — aprovado pelo Erick):** os filtros deixaram de
+// viajar na URL (`useEstadoDaTela.ts` + `store/filtrosSessaoStore.ts`). Navegar entre abas
+// preserva tanto os filtros próprios de cada aba quanto os filtros compatíveis herdados;
+// atualizar a página (F5/Refresh) ou fechar a guia limpa a memória e volta ao padrão.
 //
 // **Antes:** trocar de aba jogava fora tudo e aplicava o padrão da página nova. Quem
 // estava olhando uma equipe na Visão Geral e ia ao Relatório do Mês tinha de escolher a

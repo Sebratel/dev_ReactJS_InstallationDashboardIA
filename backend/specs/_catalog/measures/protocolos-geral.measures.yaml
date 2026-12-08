@@ -132,14 +132,32 @@ measures:
   # outra vez: em 11/11/2026 o painel mostrava 2865 e o Power BI, 2583. Vinte e quatro
   # dias de numero errado porque um numero de negocio estava guardado como codigo.
   #
-  # Agora o valor vem da tabela METAS (uma linha, uma coluna), que um gestor edita pela
-  # aba "Metas" e o refresh de 15 min traz. `MAX` sobre uma tabela de UMA linha e SEM
-  # relacao com o resto do modelo nao e afetado por filtro de pagina nenhum: a medida
-  # continua devolvendo o mesmo valor em qualquer contexto, como a constante devolvia.
-  # O `COALESCE` e a falha fechada: tabela vazia (refresh que nunca rodou, banco fora)
-  # devolve BLANK e o KPI aparece vazio, em vez de herdar um numero velho de codigo.
+  # ATUALIZADO EM 07/12/2026 (pedido do Fabrício Machado): a meta passou a ser mensal
+  # (`business_goals_monthly`, colunas `MES` = 'AAAA-MM' e `META` = DECIMAL(12,4)).
+  # A medida identifica o mês em tela a partir de `CALENDARIO INSTALADO[DATA INSTALADO]`:
+  # - se o filtro restringe o calendário a um único mês (passado, atual ou futuro), usa esse mês;
+  # - se não há filtro no calendário (ex.: card `META DO MÊS` na abertura do Relatório do Mês),
+  #   usa o mês corrente (`TODAY()`);
+  # - se o usuário filtrou vários meses distintos ao mesmo tempo, devolve BLANK.
+  # Em todos os casos, se o mês resolvido não tiver linha em `METAS`, devolve BLANK (e o KPI
+  # mostra "Sem meta cadastrada"). NUNCA usa a meta de outro mês.
   display_folder: null
-  dax: "COALESCE(MAX('METAS'[META]), BLANK())"
+  dax: |-
+    VAR DataMin = MIN('CALENDARIO INSTALADO'[DATA INSTALADO])
+    VAR DataMax = MAX('CALENDARIO INSTALADO'[DATA INSTALADO])
+    VAR MesmoMes =
+        NOT ISBLANK(DataMin)
+        && NOT ISBLANK(DataMax)
+        && YEAR(DataMin) = YEAR(DataMax)
+        && MONTH(DataMin) = MONTH(DataMax)
+    VAR SemFiltroDeCalendario =
+        COUNTROWS('CALENDARIO INSTALADO') = CALCULATE(COUNTROWS('CALENDARIO INSTALADO'), ALL('CALENDARIO INSTALADO'))
+    VAR DataRef = IF(MesmoMes, DataMax, IF(SemFiltroDeCalendario, TODAY(), BLANK()))
+    VAR Ano = YEAR(DataRef)
+    VAR MesNum = MONTH(DataRef)
+    VAR MesChave = IF(ISBLANK(DataRef), BLANK(), Ano & "-" & IF(MesNum < 10, "0" & MesNum, "" & MesNum))
+    RETURN
+        IF(ISBLANK(MesChave), BLANK(), LOOKUPVALUE('METAS'[META], 'METAS'[MES], MesChave))
 - name: "# TOTAL MÊS ATIVO"
   format: "0"
   display_folder: null
@@ -165,7 +183,12 @@ measures:
 - name: "# FALTA MÊS ATIVO"
   format: "0"
   display_folder: null
-  dax: "if(ISBLANK([# TOTAL MÊS ATIVO]), \"Somente Ativos\", [# TOTAL MÊS ATIVO] - [# META])"
+  dax: |-
+    IF(
+        ISBLANK([# TOTAL MÊS ATIVO]),
+        "Somente Ativos",
+        IF(ISBLANK([# META]), BLANK(), [# TOTAL MÊS ATIVO] - [# META])
+    )
 - name: "# AA MÉDIA EQUIPES"
   format: "0.0"
   display_folder: null

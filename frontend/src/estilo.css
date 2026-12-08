@@ -68,6 +68,22 @@
   --color-pbi-aviso-bg: var(--pbi-aviso-bg);
   --color-pbi-barra-fundo: var(--pbi-barra-fundo);
   --color-pbi-hover: var(--pbi-hover);
+  --color-pbi-faixa-sem: var(--pbi-faixa-sem);
+  --color-pbi-faixa-1: var(--pbi-faixa-1);
+  --color-pbi-faixa-2: var(--pbi-faixa-2);
+  --color-pbi-faixa-3: var(--pbi-faixa-3);
+  --color-pbi-faixa-4: var(--pbi-faixa-4);
+  --color-pbi-faixa-5: var(--pbi-faixa-5);
+  --color-pbi-faixa-6: var(--pbi-faixa-6);
+  --color-pbi-faixa-texto-claro: var(--pbi-faixa-texto-claro);
+  --color-pbi-faixa-texto-escuro: var(--pbi-faixa-texto-escuro);
+  --color-pbi-faixa-linha-sem: var(--pbi-faixa-linha-sem);
+  --color-pbi-faixa-linha-1: var(--pbi-faixa-linha-1);
+  --color-pbi-faixa-linha-2: var(--pbi-faixa-linha-2);
+  --color-pbi-faixa-linha-3: var(--pbi-faixa-linha-3);
+  --color-pbi-faixa-linha-4: var(--pbi-faixa-linha-4);
+  --color-pbi-faixa-linha-5: var(--pbi-faixa-linha-5);
+  --color-pbi-faixa-linha-6: var(--pbi-faixa-linha-6);
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -122,6 +138,29 @@
   --pbi-fundo: #f3f2f1;
   --pbi-critico: #b3261e;
   --pbi-neutro: #c8c6c4;
+
+  /* Cores oficiais das faixas da premiação (padrão do BI anterior, 08/12/2026):
+     coral (sem faixa) -> rosa (F1) -> pêssego (F2) -> amarelo suave (F3) ->
+     verde claro (F4) -> verde médio (F5) -> verde escuro (F6).
+     Nas linhas da tabela o fundo é uma tintura pastel suave sobre `--pbi-superficie`
+     para manter o texto sempre em `--texto` (alto contraste e leitura limpa), enquanto
+     a cor viva destaca o filete lateral esquerdo e o selo da coluna FAIXAS. */
+  --pbi-faixa-sem: #d97777;
+  --pbi-faixa-1: #ea9999;
+  --pbi-faixa-2: #f4b183;
+  --pbi-faixa-3: #f2cf66;
+  --pbi-faixa-4: #a9d18e;
+  --pbi-faixa-5: #68ab4d;
+  --pbi-faixa-6: #2e7d32;
+  --pbi-faixa-texto-claro: #252423;
+  --pbi-faixa-texto-escuro: #ffffff;
+  --pbi-faixa-linha-sem: color-mix(in srgb, var(--pbi-faixa-sem) 10%, var(--pbi-superficie));
+  --pbi-faixa-linha-1: color-mix(in srgb, var(--pbi-faixa-1) 16%, var(--pbi-superficie));
+  --pbi-faixa-linha-2: color-mix(in srgb, var(--pbi-faixa-2) 16%, var(--pbi-superficie));
+  --pbi-faixa-linha-3: color-mix(in srgb, var(--pbi-faixa-3) 18%, var(--pbi-superficie));
+  --pbi-faixa-linha-4: color-mix(in srgb, var(--pbi-faixa-4) 16%, var(--pbi-superficie));
+  --pbi-faixa-linha-5: color-mix(in srgb, var(--pbi-faixa-5) 13%, var(--pbi-superficie));
+  --pbi-faixa-linha-6: color-mix(in srgb, var(--pbi-faixa-6) 10%, var(--pbi-superficie));
 
   /* Fundos de estado: derivados por mistura, para não inventar hexadecimal novo.
 
@@ -260,6 +299,15 @@
      `--pbi-sobre-primary` NÃO entra: a superfície bordô é a mesma nos dois temas,
      e o que separa o cabeçalho do corpo escuro é a borda dourada. */
   --pbi-primary-texto: var(--pbi-gold);
+  /* Faixas da premiação nas linhas de tabela em modo escuro: tintura suave sobre
+     a superfície escura, preservando o texto em `--texto`. */
+  --pbi-faixa-linha-sem: color-mix(in srgb, var(--pbi-faixa-sem) 16%, var(--pbi-superficie));
+  --pbi-faixa-linha-1: color-mix(in srgb, var(--pbi-faixa-1) 15%, var(--pbi-superficie));
+  --pbi-faixa-linha-2: color-mix(in srgb, var(--pbi-faixa-2) 15%, var(--pbi-superficie));
+  --pbi-faixa-linha-3: color-mix(in srgb, var(--pbi-faixa-3) 14%, var(--pbi-superficie));
+  --pbi-faixa-linha-4: color-mix(in srgb, var(--pbi-faixa-4) 15%, var(--pbi-superficie));
+  --pbi-faixa-linha-5: color-mix(in srgb, var(--pbi-faixa-5) 17%, var(--pbi-superficie));
+  --pbi-faixa-linha-6: color-mix(in srgb, var(--pbi-faixa-6) 20%, var(--pbi-superficie));
   --pbi-hover: #2f2e2d;
   --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 16px -10px rgba(0, 0, 0, 0.7);
   --card-shadow-hover: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 22px -12px rgba(0, 0, 0, 0.8);
@@ -840,6 +888,114 @@ table.dados.matriz td:first-child {
 }
 .rolagem table.dados tbody tr:hover td:first-child {
   background: var(--linha-hover);
+}
+
+/* Faixas da premiação na tabela Resumo: declaradas DEPOIS de `.rolagem table.dados td:first-child`
+   para que a primeira coluna fixa (`INSTALADOR`) receba o mesmo fundo pastel suave e o
+   filete lateral de 3px — sem nunca perder o fundo nem comprometer o contraste do texto. */
+.rolagem table.dados tbody tr.linha-faixa-sem {
+  --faixa-cor: var(--pbi-faixa-sem);
+  --faixa-fundo: var(--pbi-faixa-linha-sem);
+}
+.rolagem table.dados tbody tr.linha-faixa-1 {
+  --faixa-cor: var(--pbi-faixa-1);
+  --faixa-fundo: var(--pbi-faixa-linha-1);
+}
+.rolagem table.dados tbody tr.linha-faixa-2 {
+  --faixa-cor: var(--pbi-faixa-2);
+  --faixa-fundo: var(--pbi-faixa-linha-2);
+}
+.rolagem table.dados tbody tr.linha-faixa-3 {
+  --faixa-cor: var(--pbi-faixa-3);
+  --faixa-fundo: var(--pbi-faixa-linha-3);
+}
+.rolagem table.dados tbody tr.linha-faixa-4 {
+  --faixa-cor: var(--pbi-faixa-4);
+  --faixa-fundo: var(--pbi-faixa-linha-4);
+}
+.rolagem table.dados tbody tr.linha-faixa-5 {
+  --faixa-cor: var(--pbi-faixa-5);
+  --faixa-fundo: var(--pbi-faixa-linha-5);
+}
+.rolagem table.dados tbody tr.linha-faixa-6 {
+  --faixa-cor: var(--pbi-faixa-6);
+  --faixa-fundo: var(--pbi-faixa-linha-6);
+}
+.rolagem table.dados tbody tr[class*='linha-faixa-'] td,
+.rolagem table.dados tbody tr[class*='linha-faixa-'] td:first-child {
+  background: var(--faixa-fundo);
+  color: var(--texto);
+}
+.rolagem table.dados tbody tr[class*='linha-faixa-'] td:first-child {
+  box-shadow:
+    inset 3px 0 0 var(--faixa-cor),
+    1px 0 0 var(--grade);
+}
+.rolagem table.dados tbody tr[class*='linha-faixa-']:hover td,
+.rolagem table.dados tbody tr[class*='linha-faixa-']:hover td:first-child {
+  background: color-mix(in srgb, var(--faixa-cor) 22%, var(--pbi-superficie));
+}
+.rolagem table.dados tbody tr[class*='linha-faixa-'] td.barra-dado .fundo-barra {
+  background: color-mix(in srgb, var(--faixa-cor) 28%, transparent);
+  border-radius: 3px;
+}
+.rolagem table.dados tbody tr.linha-selecionada td,
+.rolagem table.dados tbody tr.linha-selecionada:hover td,
+.rolagem table.dados tbody tr.linha-selecionada td:first-child,
+.rolagem table.dados tbody tr.linha-selecionada:hover td:first-child {
+  background: var(--linha-selecionada);
+}
+.rolagem table.dados tbody tr.linha-selecionada td:first-child {
+  box-shadow:
+    inset 3px 0 0 var(--pbi-primary-texto),
+    1px 0 0 var(--grade);
+}
+
+/* Selo/pílula da coluna FAIXAS (Premiação Instalação - Resumo): destaque limpo com a cor
+   oficial da faixa e par de contraste garantido nos dois temas. */
+.selo-faixa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 68px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.45;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.selo-faixa-sem {
+  background: color-mix(in srgb, var(--pbi-faixa-sem) 22%, var(--pbi-superficie));
+  border-color: var(--pbi-faixa-sem);
+  color: var(--texto);
+}
+.selo-faixa-1 {
+  background: var(--pbi-faixa-1);
+  color: var(--pbi-faixa-texto-claro);
+}
+.selo-faixa-2 {
+  background: var(--pbi-faixa-2);
+  color: var(--pbi-faixa-texto-claro);
+}
+.selo-faixa-3 {
+  background: var(--pbi-faixa-3);
+  color: var(--pbi-faixa-texto-claro);
+}
+.selo-faixa-4 {
+  background: var(--pbi-faixa-4);
+  color: var(--pbi-faixa-texto-claro);
+}
+.selo-faixa-5 {
+  background: var(--pbi-faixa-5);
+  color: var(--pbi-faixa-texto-claro);
+}
+.selo-faixa-6 {
+  background: var(--pbi-faixa-6);
+  color: var(--pbi-faixa-texto-escuro);
 }
 
 .tabela-cabecalho-acoes {

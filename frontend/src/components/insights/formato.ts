@@ -43,7 +43,7 @@ const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'o
 export const mesNome = (aaaamm: string | undefined): string =>
   aaaamm ? `${MESES[Number(aaaamm.slice(5, 7)) - 1] ?? ''}/${aaaamm.slice(2, 4)}` : '';
 
-/** Rampa única do dourado claro ao bordô: faixa maior = cor mais escura. */
+/** Cores oficiais das faixas da premiação (padrão do BI anterior, tokens em estilo.css). */
 export const FAIXA_COR: Record<Desfecho, string> = {
   sem: 'var(--ins-f-sem)',
   F1: 'var(--ins-f1)',
@@ -54,15 +54,15 @@ export const FAIXA_COR: Record<Desfecho, string> = {
   F6: 'var(--ins-f6)',
   OUTROS: 'var(--pbi-critico)',
 };
-/** Letra sobre cada faixa: escura nas claras, a de sobre-primária nas escuras. */
+/** Letra sobre cada faixa: escura nas claras/médias (sem/F1–F5), branca nas escuras (F6/OUTROS). */
 export const FAIXA_TEXTO: Record<Desfecho, string> = {
   sem: 'var(--ins-tinta-fixa)',
   F1: 'var(--ins-tinta-fixa)',
   F2: 'var(--ins-tinta-fixa)',
   F3: 'var(--ins-tinta-fixa)',
-  F4: 'var(--pbi-sobre-primary)',
-  F5: 'var(--pbi-sobre-primary)',
-  F6: 'var(--pbi-sobre-primary)',
+  F4: 'var(--ins-tinta-fixa)',
+  F5: 'var(--ins-tinta-fixa)',
+  F6: 'var(--ins-tinta-escuro)',
   OUTROS: 'var(--pbi-sobre-primary)',
 };
 export const FAIXA_NOME: Record<Desfecho, string> = {

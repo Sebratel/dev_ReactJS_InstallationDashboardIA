@@ -1,136 +1,347 @@
-// A aba METAS: os números de negócio que a operação define e o painel lê.
+// A aba METAS: os números de negócio mensais que a operação define e o painel lê.
 //
-// Por que existe (QA de 11/11/2026, D-20): a META DO MÊS era a constante `2865` dentro de
-// `protocolos-geral.measures.yaml`. Mudava quando a operação decidia, mas só chegava ao
-// painel quando alguém percebia, media o Power BI, editava o YAML e subia uma versão. Em
-// 11/11 o painel mostrava 2.865 contra 2.583 no Power BI — 24 dias de número errado.
-// Agora o gestor edita aqui e o refresh de 15 min leva ao KPI.
+// Cada competência (`AAAA-MM`) tem sua própria linha em `business_goals_monthly`,
+// preservando o histórico dos meses passados e permitindo cadastrar o mês seguinte
+// com antecedência. Quando um mês não tem meta cadastrada, o painel mostra
+// "Sem meta cadastrada" — nunca reaproveita a meta de outro mês.
 //
 // A aba nasce SEM NINGUÉM: é liberada pessoa a pessoa na tela "Acessos", como qualquer
 // outra. Esconder o campo é conforto; quem barra é o 403 de `/api/admin/metas`.
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CHAVE_METAS,
   pegaMetas,
   salvaMeta,
   type MetaDeNegocio,
+  type MetaMensalSalva,
 } from '../../services/metasService.ts';
+import { juntarClasses } from '../../utils/cn.ts';
 import { Botao } from '../ui/Botao.tsx';
 import { Aviso, Cartao, Erro } from '../ui/Cartao.tsx';
 import { MensagemDeEstado } from '../ui/Estado.tsx';
+import {
+  ehMesValido,
+  formataQuando,
+  formataValorDaMeta,
+  leMetaDigitada,
+  proximoMes,
+  rotuloDoMes,
+  situacaoDoMes,
+  textoDaMeta,
+  type SituacaoDoMes,
+} from './formatoMetas.ts';
 
-/** "12/11/2026 às 14:32", ou `null`. O fuso é o do navegador — o mesmo das outras telas. */
-function quando(iso: string | null): string | null {
-  if (!iso) return null;
-  const data = new Date(iso);
-  if (Number.isNaN(data.getTime())) return null;
-  return data.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+const ROTULO_SITUACAO: Record<SituacaoDoMes, string> = {
+  passado: 'Passado',
+  atual: 'Mês atual',
+  futuro: 'Próximo / Futuro',
+};
+
+const CLASSE_SITUACAO: Record<SituacaoDoMes, string> = {
+  passado: 'border-pbi-borda bg-pbi-fundo text-pbi-muted',
+  atual: 'border-pbi-primary bg-pbi-primary/10 text-pbi-primary-texto',
+  futuro: 'border-pbi-gold-200 bg-pbi-aviso-bg text-pbi-gold-600',
+};
+
+function SeloDeSituacao({ mes, mesAtual }: { mes: string; mesAtual: string }) {
+  const situacao = situacaoDoMes(mes, mesAtual);
+  return (
+    <span
+      className={juntarClasses(
+        'inline-flex items-center rounded-[4px] border px-[6px] py-[1px] text-[10px] font-semibold tracking-[0.2px] uppercase',
+        CLASSE_SITUACAO[situacao],
+      )}
+    >
+      {ROTULO_SITUACAO[situacao]}
+    </span>
+  );
 }
 
-/** O texto gravado de uma meta, ou vazio quando ela ainda não tem valor. */
-function textoDaMeta(valor: number | null): string {
-  return valor === null ? '' : String(valor);
-}
-
-/**
- * O que o campo tem agora, em relação ao que está gravado.
- *
- * Meta é contagem de instalações: inteiro e não negativo. Texto vazio não é erro — é
- * quem ainda não escreveu nada; por isso `invalido` só vale com algo digitado.
- */
-function leMetaDigitada(texto: string, gravado: number | null) {
-  const limpo = texto.trim();
-  const valor = Number(limpo);
-  const valido = limpo !== '' && Number.isInteger(valor) && valor >= 0;
-  return {
-    valor: valido ? valor : null,
-    invalido: limpo !== '' && !valido,
-    mudou: valido && valor !== gravado,
-  };
-}
-
-/** A linha que diz desde quando a meta vale, e quem a gravou. */
-function vigenciaDaMeta(meta: MetaDeNegocio, gravadaEm: string | null): string {
-  if (meta.valor === null) {
-    return 'Ainda não definida — enquanto estiver em branco, o KPI do painel aparece vazio.';
+function TabelaDeMetasSalvas({
+  meta,
+  mesAtual,
+  mesSelecionado,
+  aoSelecionarMes,
+}: {
+  meta: MetaDeNegocio;
+  mesAtual: string;
+  mesSelecionado: string;
+  aoSelecionarMes: (mes: string, valor: number) => void;
+}) {
+  if (meta.mensal.length === 0) {
+    return (
+      <div className="rounded-[6px] border border-pbi-borda bg-pbi-fundo px-[12px] py-[14px] text-[12px] text-pbi-muted">
+        Nenhuma meta mensal cadastrada ainda. Selecione um mês acima para registrar a primeira.
+      </div>
+    );
   }
-  if (!gravadaEm) return 'Em vigor.';
-  const autor = meta.por ? `, por ${meta.por}` : '';
-  return `Em vigor desde ${gravadaEm}${autor}.`;
+
+  return (
+    <div className="overflow-x-auto rounded-[6px] border border-pbi-borda">
+      <table className="w-full border-collapse text-left text-[12.5px]">
+        <thead>
+          <tr className="bg-pbi-primary text-[11px] font-semibold tracking-[0.3px] text-pbi-sobre-primary uppercase">
+            <th className="px-[10px] py-[7px]">Mês</th>
+            <th className="px-[10px] py-[7px] text-right">Valor</th>
+            <th className="px-[10px] py-[7px]">Salvo por</th>
+            <th className="px-[10px] py-[7px]">Quando</th>
+            <th className="px-[10px] py-[7px] text-right">Ação</th>
+          </tr>
+        </thead>
+        <tbody>
+          {meta.mensal.map((registro) => {
+            const ativo = registro.mes === mesSelecionado;
+            return (
+              <tr
+                key={registro.mes}
+                className={juntarClasses(
+                  'border-t border-pbi-grid transition-colors',
+                  ativo ? 'bg-pbi-primary/5' : 'bg-pbi-superficie hover:bg-pbi-fundo',
+                )}
+              >
+                <td className="px-[10px] py-[8px] font-medium text-pbi-ink">
+                  <div className="flex flex-wrap items-center gap-[6px]">
+                    <span>{rotuloDoMes(registro.mes)}</span>
+                    <span className="font-mono text-[11px] text-pbi-muted">({registro.mes})</span>
+                    <SeloDeSituacao mes={registro.mes} mesAtual={mesAtual} />
+                  </div>
+                </td>
+                <td className="px-[10px] py-[8px] text-right font-semibold text-pbi-ink tabular-nums">
+                  {formataValorDaMeta(registro.valor, meta.casas)}
+                </td>
+                <td className="px-[10px] py-[8px] text-pbi-muted">{registro.por}</td>
+                <td className="px-[10px] py-[8px] text-pbi-muted tabular-nums">
+                  {formataQuando(registro.em) ?? '—'}
+                </td>
+                <td className="px-[10px] py-[8px] text-right">
+                  <Botao
+                    variante={ativo ? 'primario' : 'secundario'}
+                    onClick={() => aoSelecionarMes(registro.mes, registro.valor)}
+                  >
+                    {ativo ? 'Selecionado' : 'Editar'}
+                  </Botao>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
-function UmaMeta({ meta }: { meta: MetaDeNegocio }) {
+/** Linha informativa sobre a competência escolhida no formulário. */
+function resumoDoMesSelecionado(
+  mes: string,
+  registroAtual: MetaMensalSalva | undefined,
+  casas: number,
+): string {
+  if (!ehMesValido(mes)) return 'Escolha um mês válido (AAAA-MM).';
+  if (!registroAtual) {
+    return `${rotuloDoMes(mes)}: sem meta cadastrada ainda.`;
+  }
+  const data = formataQuando(registroAtual.em);
+  const valor = formataValorDaMeta(registroAtual.valor, casas);
+  const quando = data ? ` em ${data}` : '';
+  return `${rotuloDoMes(mes)}: valor atual ${valor}, salvo por ${registroAtual.por}${quando}.`;
+}
+
+function rotuloBotaoSalvar(salvando: boolean, valorGravado: number | null): string {
+  if (salvando) return 'Salvando…';
+  return valorGravado === null ? 'Cadastrar meta' : 'Salvar alteração';
+}
+
+function AvisosDaMeta({
+  mesValido,
+  erroValor,
+  erroGravacao,
+  ehPassado,
+  mesSelecionado,
+  salvoAgora,
+}: {
+  mesValido: boolean;
+  erroValor: string | null;
+  erroGravacao: string | null;
+  ehPassado: boolean;
+  mesSelecionado: string;
+  salvoAgora: boolean;
+}) {
+  return (
+    <>
+      {!mesValido ? <Erro>Informe um mês válido no formato AAAA-MM.</Erro> : null}
+      {erroValor ? <Erro>{erroValor}</Erro> : null}
+      {erroGravacao ? <Erro>{erroGravacao}</Erro> : null}
+      {ehPassado ? (
+        <Aviso>
+          Você está editando uma competência passada ({rotuloDoMes(mesSelecionado)}). A alteração
+          será registrada com seu usuário e data no histórico de auditoria.
+        </Aviso>
+      ) : null}
+      {salvoAgora ? (
+        // A promessa tem de ser a verdadeira: a gravação é imediata, o KPI não.
+        <Aviso>
+          Meta de {rotuloDoMes(mesSelecionado)} salva. O painel passa a mostrá-la na próxima carga,
+          em até 15 minutos.
+        </Aviso>
+      ) : null}
+    </>
+  );
+}
+
+function UmaMeta({ meta, mesAtual }: { meta: MetaDeNegocio; mesAtual: string }) {
   const queryClient = useQueryClient();
-  // O que está no campo. Começa no valor gravado e NUNCA é sincronizado sozinho com ele:
-  // quem está digitando não pode ver o número pular embaixo do cursor, e uma releitura
-  // (outro gestor salvou noutra aba) não pode apagar o que esta pessoa escreveu. Se os
-  // dois divergirem, a linha "Em vigor desde…" embaixo mostra qual é o gravado.
-  const [texto, setTexto] = useState(textoDaMeta(meta.valor));
+  const inputValorRef = useRef<HTMLInputElement | null>(null);
+
+  const registroDoMes = (mes: string): MetaMensalSalva | undefined =>
+    meta.mensal.find((item) => item.mes === mes);
+
+  const [mesSelecionado, setMesSelecionado] = useState(mesAtual);
+  const [texto, setTexto] = useState(textoDaMeta(registroDoMes(mesAtual)?.valor ?? null));
+  const [ultimoSalvo, setUltimoSalvo] = useState<string | null>(null);
+
+  const mesSeguinte = proximoMes(mesAtual);
+  const registroAtual = registroDoMes(mesSelecionado);
+  const valorGravado = registroAtual?.valor ?? null;
+
+  const selecionaMes = (novoMes: string, valorInicial?: number) => {
+    setMesSelecionado(novoMes);
+    const gravado = valorInicial ?? registroDoMes(novoMes)?.valor ?? null;
+    setTexto(textoDaMeta(gravado));
+    setUltimoSalvo(null);
+  };
+
+  const editaDaLista = (mesDaLinha: string, valorDaLinha: number) => {
+    selecionaMes(mesDaLinha, valorDaLinha);
+    inputValorRef.current?.focus();
+  };
 
   const gravacao = useMutation({
-    mutationFn: (valor: number) => salvaMeta(meta.id, valor),
-    onSuccess: (resposta) => {
+    mutationFn: (entrada: { mes: string; valor: number }) =>
+      salvaMeta(meta.id, entrada.mes, entrada.valor),
+    onSuccess: (resposta, variaveis) => {
       queryClient.setQueryData(CHAVE_METAS, resposta);
-      // O campo passa a mostrar o que o SERVIDOR devolveu, não o que foi digitado.
-      const gravada = resposta.metas.find((metaAtual) => metaAtual.id === meta.id);
-      setTexto(textoDaMeta(gravada?.valor ?? null));
+      const atualizada = resposta.metas.find((metaAtual) => metaAtual.id === meta.id);
+      const salvo = atualizada?.mensal.find((item) => item.mes === variaveis.mes);
+      setTexto(textoDaMeta(salvo?.valor ?? null));
+      setUltimoSalvo(variaveis.mes);
     },
   });
 
-  const digitado = leMetaDigitada(texto, meta.valor);
+  const mesValido = ehMesValido(mesSelecionado);
+  const digitado = leMetaDigitada(texto, valorGravado, {
+    casas: meta.casas,
+    minimo: meta.minimo,
+    maximo: meta.maximo,
+  });
+  const podeSalvar = mesValido && digitado.mudou && digitado.valor !== null && !gravacao.isPending;
+  const ehPassado = mesValido && situacaoDoMes(mesSelecionado, mesAtual) === 'passado';
 
   const envia = (evento: FormEvent) => {
     evento.preventDefault();
-    if (!digitado.mudou || gravacao.isPending) return;
-    gravacao.mutate(digitado.valor!);
+    if (!podeSalvar || digitado.valor === null) return;
+    gravacao.mutate({ mes: mesSelecionado, valor: digitado.valor });
   };
-
-  const gravadaEm = quando(meta.em);
 
   return (
     <Cartao titulo={meta.nome} sub={meta.descricao} largo>
-      <form className="flex flex-col gap-[12px] p-[12px]" onSubmit={envia}>
-        <div className="flex flex-wrap items-end gap-[12px]">
-          <label className="flex flex-col gap-[4px]">
-            <span className="text-[11px] font-semibold tracking-[0.3px] uppercase">Valor</span>
-            <input
-              className="w-[140px] px-[8px] py-[4px] text-right text-[15px] font-semibold"
-              type="number"
-              min={0}
-              step={1}
-              inputMode="numeric"
-              value={texto}
-              aria-label={`${meta.nome} — valor`}
-              onChange={(evento) => setTexto(evento.target.value)}
-            />
-          </label>
-          <Botao variante="primario" type="submit" disabled={!digitado.mudou || gravacao.isPending}>
-            {gravacao.isPending ? 'Salvando…' : 'Salvar'}
-          </Botao>
-          {digitado.mudou ? (
-            <Botao variante="secundario" onClick={() => setTexto(textoDaMeta(meta.valor))}>
-              Desfazer
+      <div className="flex flex-col gap-[16px] p-[12px]">
+        <form className="flex flex-col gap-[12px]" onSubmit={envia}>
+          <div className="flex flex-wrap items-end gap-[12px]">
+            <label className="flex flex-col gap-[4px]">
+              <span className="text-[11px] font-semibold tracking-[0.3px] text-pbi-muted uppercase">
+                Mês de referência
+              </span>
+              <input
+                className="h-[34px] rounded-[4px] border border-pbi-borda bg-pbi-superficie px-[8px] text-[13.5px] font-medium text-pbi-ink"
+                type="month"
+                value={mesSelecionado}
+                aria-label={`${meta.nome} — mês`}
+                onChange={(evento) => selecionaMes(evento.target.value)}
+              />
+            </label>
+
+            <label className="flex flex-col gap-[4px]">
+              <span className="text-[11px] font-semibold tracking-[0.3px] text-pbi-muted uppercase">
+                Valor
+              </span>
+              <input
+                ref={inputValorRef}
+                className="h-[34px] w-[148px] rounded-[4px] border border-pbi-borda bg-pbi-superficie px-[8px] text-right text-[15px] font-semibold text-pbi-ink tabular-nums"
+                type="number"
+                min={meta.minimo}
+                max={meta.maximo}
+                step={meta.casas === 0 ? 1 : 'any'}
+                inputMode={meta.casas === 0 ? 'numeric' : 'decimal'}
+                value={texto}
+                placeholder="Ex.: 2566"
+                aria-label={`${meta.nome} — valor`}
+                onChange={(evento) => {
+                  setTexto(evento.target.value);
+                  setUltimoSalvo(null);
+                }}
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center gap-[8px]">
+              <Botao variante="primario" type="submit" disabled={!podeSalvar}>
+                {rotuloBotaoSalvar(gravacao.isPending, valorGravado)}
+              </Botao>
+              {digitado.mudou ? (
+                <Botao variante="secundario" onClick={() => setTexto(textoDaMeta(valorGravado))}>
+                  Desfazer
+                </Botao>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-[6px]">
+            <span className="text-[11px] text-pbi-muted">Atalhos:</span>
+            <Botao
+              variante={mesSelecionado === mesAtual ? 'primario' : 'secundario'}
+              onClick={() => selecionaMes(mesAtual)}
+            >
+              Mês atual ({rotuloDoMes(mesAtual)})
             </Botao>
-          ) : null}
+            <Botao
+              variante={mesSelecionado === mesSeguinte ? 'primario' : 'secundario'}
+              onClick={() => selecionaMes(mesSeguinte)}
+            >
+              Próximo mês ({rotuloDoMes(mesSeguinte)})
+            </Botao>
+          </div>
+
+          <AvisosDaMeta
+            mesValido={mesValido}
+            erroValor={digitado.erro}
+            erroGravacao={gravacao.isError ? (gravacao.error as Error).message : null}
+            ehPassado={ehPassado}
+            mesSelecionado={mesSelecionado}
+            salvoAgora={ultimoSalvo === mesSelecionado && !digitado.mudou}
+          />
+
+          <div className="flex flex-col gap-[2px] text-[11.5px] text-pbi-muted">
+            <p className="m-0">{resumoDoMesSelecionado(mesSelecionado, registroAtual, meta.casas)}</p>
+            <p className="m-0">
+              Cada mês guarda sua própria meta sem alterar meses anteriores. Quando um mês não tem
+              meta cadastrada, o painel exibe “Sem meta cadastrada”.
+            </p>
+          </div>
+        </form>
+
+        <div className="flex flex-col gap-[8px]">
+          <h3 className="m-0 text-[11px] font-semibold tracking-[0.4px] text-pbi-muted uppercase">
+            Metas salvas por mês ({meta.mensal.length})
+          </h3>
+          <TabelaDeMetasSalvas
+            meta={meta}
+            mesAtual={mesAtual}
+            mesSelecionado={mesSelecionado}
+            aoSelecionarMes={editaDaLista}
+          />
         </div>
-
-        {digitado.invalido ? (
-          <Erro>A meta tem de ser um número inteiro, sem casas decimais.</Erro>
-        ) : null}
-        {gravacao.isError ? <Erro>{(gravacao.error as Error).message}</Erro> : null}
-        {gravacao.isSuccess && !digitado.mudou ? (
-          // A promessa tem de ser a verdadeira: a gravação é imediata, o KPI não.
-          <Aviso>Meta salva. O painel passa a mostrá-la na próxima carga, em até 15 minutos.</Aviso>
-        ) : null}
-
-        <p className="m-0 text-[11.5px] opacity-80">{vigenciaDaMeta(meta, gravadaEm)}</p>
-        <p className="m-0 text-[11.5px] opacity-80">
-          Vale para QUALQUER mês, inclusive os já fechados — é como o Power BI trata a meta. Trocar
-          o valor muda também o que setembro e outubro comparam.
-        </p>
-      </form>
+      </div>
     </Cartao>
   );
 }
@@ -148,12 +359,13 @@ export function Metas() {
   if (metasQ.isError) return <Erro>{(metasQ.error as Error).message}</Erro>;
 
   const metas = metasQ.data?.metas ?? [];
+  const mesAtual = metasQ.data?.mesAtual ?? new Date().toISOString().slice(0, 7);
   if (metas.length === 0) return <MensagemDeEstado>Nenhuma meta cadastrada.</MensagemDeEstado>;
 
   return (
     <div className="flex flex-col gap-[var(--gap)]">
       {metas.map((metaAtual) => (
-        <UmaMeta key={metaAtual.id} meta={metaAtual} />
+        <UmaMeta key={metaAtual.id} meta={metaAtual} mesAtual={mesAtual} />
       ))}
     </div>
   );

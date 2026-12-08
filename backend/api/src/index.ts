@@ -131,7 +131,7 @@ async function cacheDaEnv(saude: SaudeDoRedis, tetoDaMemoriaMB: number): Promise
       if (saude.falhou('conexão', err)) {
         console.error(
           `[cache] Redis indisponível (a memória continua servindo): ` +
-            `${semSegredo(err instanceof Error ? err.message : String(err))}`,
+          `${semSegredo(err instanceof Error ? err.message : String(err))}`,
         );
       }
     });
@@ -157,7 +157,7 @@ async function cacheDaEnv(saude: SaudeDoRedis, tetoDaMemoriaMB: number): Promise
     // no ouvinte acima, que é quem loga e alimenta `/api/saude`. Aqui o `catch`
     // existe só para a rejeição não virar exceção não tratada — e a promessa não
     // é esperada de propósito: o arranque da API não deve depender do Redis.
-    void cliente.connect().catch(() => {});
+    void cliente.connect().catch(() => { });
     // **O disjuntor entre a camada durável e o driver.** Os tempos apertados
     // acima reduzem o custo de UMA operação contra um Redis fora do ar; o
     // disjuntor tira o custo REPETIDO. Depois de 3 falhas seguidas ele para de
@@ -180,7 +180,7 @@ async function cacheDaEnv(saude: SaudeDoRedis, tetoDaMemoriaMB: number): Promise
         if (saude.falhou(op, err)) {
           console.error(
             `[cache] Redis falhou em ${op} (a memória continua servindo): ` +
-              `${semSegredo(err instanceof Error ? err.message : String(err))}`,
+            `${semSegredo(err instanceof Error ? err.message : String(err))}`,
           );
         }
       },
@@ -192,7 +192,7 @@ async function cacheDaEnv(saude: SaudeDoRedis, tetoDaMemoriaMB: number): Promise
     saude.falhou('driver', err);
     console.error(
       `[cache] REDIS_URL existe mas o driver não subiu (seguindo em memória): ` +
-        `${semSegredo(err instanceof Error ? err.message : String(err))}`,
+      `${semSegredo(err instanceof Error ? err.message : String(err))}`,
     );
     return undefined;
   }
@@ -308,11 +308,11 @@ if (poolDeAcesso) await garanteTabelas(poolDeAcesso);
 // não existe neste ambiente — ninguém é barrado por ela. Ver `senior.ts`.
 const senior = process.env.DATAHUB_TOKEN
   ? criaSenior({
-      baseUrl: process.env.DATAHUB_BASE_URL || 'https://data-hub.sebratel.net.br/api/public/v1',
-      token: process.env.DATAHUB_TOKEN,
-      dataset: process.env.SENIOR_DATASET || 'db-senior-collaborators-2',
-      arquivo: path.join(DIR_RUNTIME, 'senior-colaboradores.json'),
-    })
+    baseUrl: process.env.DATAHUB_BASE_URL || 'https://data-hub.sebratel.net.br/api/public/v1',
+    token: process.env.DATAHUB_TOKEN,
+    dataset: process.env.SENIOR_DATASET || 'db-senior-collaborators-2',
+    arquivo: path.join(DIR_RUNTIME, 'senior-colaboradores.json'),
+  })
   : null;
 if (senior) await senior.sincroniza();
 senior?.sincronizaA(Number(process.env.SENIOR_SYNC_MIN || 30) * 60_000);
@@ -360,9 +360,9 @@ const lojaDeMetas = poolDeAcesso ? lojaDeMetasMaria(poolDeAcesso) : null;
 const insights =
   missingFor('voalle').length === 0
     ? criaInsights({
-        pool: () => createVoallePool({ ...loadConfig().voalle, poolMax: 2, statementTimeoutMs: 60_000, applicationName: 'insights-instalacao' }),
-        metaMes: async () => (await lojaDeMetas?.le())?.find((m) => m.id === 'meta_mes')?.valor ?? null,
-      })
+      pool: () => createVoallePool({ ...loadConfig().voalle, poolMax: 2, statementTimeoutMs: 60_000, applicationName: 'insights-instalacao' }),
+      metaMes: async (mes) => (lojaDeMetas ? await lojaDeMetas.leDoMes('meta_mes', mes) : null),
+    })
     : null;
 // Pré-aquece 2 min depois da subida, para não disputar memória e Voalle com o aquecedor
 // do relatório; `INSIGHTS_AQUECE=0` desliga (a primeira abertura da aba espera ~20–40 s).
@@ -413,8 +413,8 @@ const servidor = new Servidor({
     } else if (process.env.REFRESH_URL) {
       try {
         let refreshBase = process.env.REFRESH_URL;
-      while (refreshBase.endsWith('/')) refreshBase = refreshBase.slice(0, -1);
-      const res = await fetch(`${refreshBase}/pede`, {
+        while (refreshBase.endsWith('/')) refreshBase = refreshBase.slice(0, -1);
+        const res = await fetch(`${refreshBase}/pede`, {
           method: 'POST',
           signal: AbortSignal.timeout(3_000),
         });
@@ -455,10 +455,10 @@ const servidor = new Servidor({
   ...(semAquecer
     ? {}
     : {
-        reaquece: async (paginas: readonly string[]): Promise<void> => {
-          await aquecedor?.reaquece(paginas);
-        },
-      }),
+      reaquece: async (paginas: readonly string[]): Promise<void> => {
+        await aquecedor?.reaquece(paginas);
+      },
+    }),
   ...(tetoDeVisuaisMB !== undefined && Number.isFinite(tetoDeVisuaisMB)
     ? { tetoDeVisuaisMB }
     : {}),
@@ -532,13 +532,15 @@ instalaDesligamento({
     { nome: 'ao vivo', fn: () => aoVivo.fecha() },
     { nome: 'servidor', fn: () => servidor.destroi() },
     // Grava o que ainda está no buffer de eventos antes de fechar o pool.
-    { nome: 'eventos e uso', fn: async () => {
-      eventosDeSeguranca?.para();
-      usoDasTelas?.para();
-      await eventosDeSeguranca?.descarrega();
-      await usoDasTelas?.descarrega();
-      await poolDeAcesso?.end();
-    } },
+    {
+      nome: 'eventos e uso', fn: async () => {
+        eventosDeSeguranca?.para();
+        usoDasTelas?.para();
+        await eventosDeSeguranca?.descarrega();
+        await usoDasTelas?.descarrega();
+        await poolDeAcesso?.end();
+      }
+    },
   ],
 });
 
@@ -559,8 +561,8 @@ http.listen(porta, () => {
     `  Login: ${semLogin
       ? 'DESLIGADO por SEM_LOGIN=1/--sem-login — TODO pedido é servido sem sessão'
       : `${process.env.FIREBASE_PROJECT_ID
-          ? `Firebase (projeto ${process.env.FIREBASE_PROJECT_ID})`
-          : 'Google Identity Services'}, domínio ${process.env.DOMINIO_CORPORATIVO ?? 'sebratel.com.br'}`}`,
+        ? `Firebase (projeto ${process.env.FIREBASE_PROJECT_ID})`
+        : 'Google Identity Services'}, domínio ${process.env.DOMINIO_CORPORATIVO ?? 'sebratel.com.br'}`}`,
   );
   console.log(
     `  Cache da resposta: ${cache ? 'memória + Redis (REDIS_URL)' : 'memória'}, teto da memória ${tetoDaResposta.mb} MB (CACHE_RESPOSTA_MB)`,

@@ -27,7 +27,7 @@
 // o corpo de `/api/saude`.
 
 import crypto from 'node:crypto';
-import { ErroDeMeta } from './loja-metas-maria.ts';
+import { ErroDeMeta, mesDe } from './loja-metas-maria.ts';
 import { criaLojaDeIaArquivo, ErroDeIa, type LojaDeIa } from './ia/loja-ia.ts';
 import { VISUAIS_IA, ehVisualComIa, infoDoVisualIa } from './ia/visuais-ia.ts';
 import { CacheInsightsIa, gerarInsightsDoVisual } from './ia/insights.ts';
@@ -1574,9 +1574,15 @@ export class Servidor {
       return;
     }
 
+    const mesAtual = mesDe(this.opts.agora());
+
     if (req.method !== 'POST') {
       try {
-        responde(res, 200, { eu: { usuario: quem.usuario }, metas: await loja.le() });
+        responde(res, 200, {
+          eu: { usuario: quem.usuario },
+          mesAtual,
+          metas: await loja.le(mesAtual),
+        });
       } catch (err) {
         if (!(err instanceof ErroDeMeta)) throw err;
         responde(res, err.status, { erro: err.message, publico: true });
@@ -1594,10 +1600,10 @@ export class Servidor {
       return;
     }
     try {
-      const metas = await loja.grava(corpo.id, corpo.valor, quem.usuario);
+      const metas = await loja.grava(corpo.id, corpo.mes, corpo.valor, quem.usuario, mesAtual);
       // A meta entra no painel pelo refresh (grupo `quente`, 15 min): a tela diz isso em
       // vez de deixar o gestor achar que o KPI mudou no mesmo segundo.
-      responde(res, 200, { eu: { usuario: quem.usuario }, metas });
+      responde(res, 200, { eu: { usuario: quem.usuario }, mesAtual, metas });
     } catch (err) {
       if (!(err instanceof ErroDeMeta)) throw err;
       responde(res, err.status, { erro: err.message, publico: true });

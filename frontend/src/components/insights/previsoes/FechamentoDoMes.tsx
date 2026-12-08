@@ -58,9 +58,9 @@ function LinhaDoMesAnterior({ total }: { total: number }) {
   );
 }
 
-/** O fecho do rodapé: a meta, ou o aviso de que não há meta gravada. */
+/** O fecho do rodapé: a meta, ou o aviso de que não há meta cadastrada para o mês. */
 function textoDaMeta(mes: RespostaPrevisoes['mes']): string {
-  if (!mes.meta) return ' · sem meta gravada na aba Metas';
+  if (!mes.meta) return ' · sem meta cadastrada';
   return ` · meta ${int(mes.meta)}: ${pct(mes.chanceMeta)} de chance`;
 }
 

@@ -3,16 +3,17 @@
    Toda cor é token `--pbi-*` ou mistura dele — o `.dark` vale aqui sem regra própria. */
 
 .ins {
-  /* faixas da premiação: rampa do dourado ao bordô (mais escuro = faixa maior) */
-  --ins-f-sem: var(--pbi-neutro);
-  --ins-f1: color-mix(in srgb, var(--pbi-gold) 40%, var(--pbi-gold-light));
-  --ins-f2: color-mix(in srgb, var(--pbi-gold) 70%, var(--pbi-gold-light));
-  --ins-f3: var(--pbi-gold);
-  --ins-f4: color-mix(in srgb, var(--pbi-gold) 72%, var(--pbi-primary-dark));
-  --ins-f5: color-mix(in srgb, var(--pbi-gold) 38%, var(--pbi-primary));
-  --ins-f6: var(--pbi-primary);
-  /* letra sobre as faixas claras: escura nos dois temas, porque o fundo dela não muda */
-  --ins-tinta-fixa: color-mix(in srgb, black 84%, var(--pbi-gold));
+  /* faixas da premiação: padrão oficial de cores do BI anterior (tokens em estilo.css) */
+  --ins-f-sem: var(--pbi-faixa-sem);
+  --ins-f1: var(--pbi-faixa-1);
+  --ins-f2: var(--pbi-faixa-2);
+  --ins-f3: var(--pbi-faixa-3);
+  --ins-f4: var(--pbi-faixa-4);
+  --ins-f5: var(--pbi-faixa-5);
+  --ins-f6: var(--pbi-faixa-6);
+  /* letra sobre as faixas claras/escuras: par garantido pelos tokens do tema */
+  --ins-tinta-fixa: var(--pbi-faixa-texto-claro);
+  --ins-tinta-escuro: var(--pbi-faixa-texto-escuro);
 
   --ins-serie: color-mix(in srgb, var(--pbi-primary) 88%, var(--pbi-superficie));
   --ins-ouro-escuro: color-mix(in srgb, var(--pbi-gold) 80%, var(--pbi-ink));

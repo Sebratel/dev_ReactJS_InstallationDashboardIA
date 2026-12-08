@@ -54,8 +54,8 @@ export const REGIOES_ATIVACAO: readonly number[] = [29, 30, 34];
 export interface OpcoesDosInsights {
   /** O pool do Voalle (sessão somente-leitura, `createVoallePool`). Criado na primeira consulta. */
   pool: () => Promise<PgPoolLike>;
-  /** A meta do mês gravada na aba "Metas" (`meta_mes`), ou `null` se ninguém gravou. */
-  metaMes?: () => Promise<number | null>;
+  /** A meta do mês gravada na aba "Metas" (`meta_mes`) para o mês `AAAA-MM`, ou `null`. */
+  metaMes?: (mes: string) => Promise<number | null>;
   regioesAtivacao?: readonly number[];
   /** Só teste: troca o relógio do dia, o do cache e a fonte de chuva. */
   agora?: () => Agora;
@@ -195,9 +195,9 @@ export function criaInsights(o: OpcoesDosInsights) {
       log(`[insights] chuva indisponível: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     });
-  const metaMes = async (): Promise<number | null> => {
+  const metaMes = async (mes: string): Promise<number | null> => {
     try {
-      return o.metaMes ? await o.metaMes() : null;
+      return o.metaMes ? await o.metaMes(mes) : null;
     } catch {
       return null;
     }
@@ -223,7 +223,7 @@ export function criaInsights(o: OpcoesDosInsights) {
       tempos(),
       clima(hoje),
       agendaFutura(hoje),
-      metaMes(),
+      metaMes(hoje.slice(0, 7)),
     ]);
     const creditos = montaCreditos(inst, aux);
     const previsao = preve({ instalacoes: inst, clima: chuvaPorDia, agendaFutura: futura, agora, metaMes: meta });

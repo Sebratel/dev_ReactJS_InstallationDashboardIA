@@ -11,6 +11,7 @@ import { IdVisual } from '../ui/IdVisual.tsx';
 import { LinhaDoKpi, MolduraDoKpi, NomeDoKpi, ValorDoKpi } from './kpi/partes.tsx';
 import { LinhaDeComparativo } from './kpi/LinhaDeComparativo.tsx';
 import {
+  TEXTO_SEM_META,
   dadosDoVisual,
   ehPercentual,
   origemDoKpi,
@@ -76,22 +77,29 @@ export function KpiCard({
 
   const dadosDaTendencia = dadosDoVisual<DadosDeGrafico>(tendencia, 'grafico');
   const dadosDoCalendario = dadosDoVisual<DadosDeMatriz>(calendario, 'matriz');
-  const valorDaMeta = valorNumerico(dadosDoVisual<DadosDeKpi>(meta, 'card'));
+  const dadosDaMeta = dadosDoVisual<DadosDeKpi>(meta, 'card');
+  const valorDaMeta = valorNumerico(dadosDaMeta);
   const valorDoAnoAnterior = valorNumerico(dadosDoVisual<DadosDeKpi>(comparado, 'card'));
   const valorAtual = valorNumerico(dados);
 
+  const temBarraDeMeta = valorDaMeta !== undefined && valorAtual !== undefined;
+  const semMetaNaCompetencia = dadosDaMeta !== undefined && valorDaMeta === undefined;
+
   return (
     <MolduraDoKpi>
-      <ValorDoKpi vazio={valorPrincipal.vazio} destaque={destaque}>
+      <ValorDoKpi
+        vazio={valorPrincipal.vazio}
+        textual={valorPrincipal.textual}
+        destaque={destaque}
+      >
         {valorPrincipal.texto}
       </ValorDoKpi>
       <NomeDoKpi title={nomeKpi}>{nomeKpi}</NomeDoKpi>
 
       {dadosDaTendencia ? <Sparkline dados={dadosDaTendencia} /> : null}
 
-      {valorDaMeta !== undefined && valorAtual !== undefined ? (
-        <Bullet valor={valorAtual} meta={valorDaMeta} />
-      ) : null}
+      {temBarraDeMeta ? <Bullet valor={valorAtual} meta={valorDaMeta} /> : null}
+      {semMetaNaCompetencia ? <LinhaDoKpi>{TEXTO_SEM_META}</LinhaDoKpi> : null}
 
       {dadosDoCalendario ? <Calendario dados={dadosDoCalendario} /> : null}
 

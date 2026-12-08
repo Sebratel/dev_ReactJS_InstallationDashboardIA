@@ -112,13 +112,35 @@ BEGIN NOT ATOMIC
     last_error VARCHAR(500) NULL
   ) ENGINE=InnoDB;
 
+  -- Metas de negócio (tabela original preservada + histórico mensal)
+  CREATE TABLE IF NOT EXISTS DB_InstallationDashboard.business_goals (
+    goal_id VARCHAR(64) NOT NULL PRIMARY KEY,
+    goal_value INT NOT NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    updated_by VARCHAR(254) NOT NULL
+  ) ENGINE=InnoDB;
+  INSERT IGNORE INTO DB_InstallationDashboard.business_goals (goal_id, goal_value, updated_by)
+  VALUES ('meta_mes', 2583, 'tudo-em-um-clique.sql');
+  CREATE TABLE IF NOT EXISTS DB_InstallationDashboard.business_goals_monthly (
+    goal_id VARCHAR(64) NOT NULL,
+    month CHAR(7) NOT NULL,
+    goal_value DECIMAL(12,4) NOT NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    updated_by VARCHAR(254) NOT NULL,
+    PRIMARY KEY (goal_id, month)
+  ) ENGINE=InnoDB;
+  INSERT IGNORE INTO DB_InstallationDashboard.business_goals_monthly (goal_id, month, goal_value, updated_by)
+  VALUES ('meta_mes', '2026-11', 2566, 'tudo-em-um-clique.sql');
+
   -- Usuários de privilégio mínimo (exige GRANT OPTION). Não altera nenhum usuário existente.
   CREATE USER IF NOT EXISTS 'installation_reader'@'%' IDENTIFIED BY 'TROQUE_SENHA_1';
   GRANT SELECT ON DB_Applicattion.* TO 'installation_reader'@'%';
   GRANT SELECT ON DB_InstallationDashboard.employee_managers TO 'installation_reader'@'%';
   GRANT SELECT ON DB_InstallationDashboard.team_capacities   TO 'installation_reader'@'%';
   GRANT SELECT ON DB_InstallationDashboard.installer_awards  TO 'installation_reader'@'%';
-  GRANT SELECT ON DB_InstallationDashboard.data_syncs        TO 'installation_reader'@'%';
+  GRANT SELECT ON DB_InstallationDashboard.data_syncs             TO 'installation_reader'@'%';
+  GRANT SELECT ON DB_InstallationDashboard.business_goals         TO 'installation_reader'@'%';
+  GRANT SELECT ON DB_InstallationDashboard.business_goals_monthly TO 'installation_reader'@'%';
 
   CREATE USER IF NOT EXISTS 'installation_access'@'%' IDENTIFIED BY 'TROQUE_SENHA_2';
   GRANT SELECT, INSERT, UPDATE, DELETE ON DB_InstallationDashboard.user_roles      TO 'installation_access'@'%';
@@ -127,7 +149,9 @@ BEGIN NOT ATOMIC
   GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.access_requests TO 'installation_access'@'%';
   GRANT SELECT, INSERT                 ON DB_InstallationDashboard.audit_logs      TO 'installation_access'@'%';
   GRANT SELECT, INSERT                 ON DB_InstallationDashboard.security_events TO 'installation_access'@'%';
-  GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.screen_usage_daily TO 'installation_access'@'%';
+  GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.screen_usage_daily     TO 'installation_access'@'%';
+  GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.business_goals         TO 'installation_access'@'%';
+  GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.business_goals_monthly TO 'installation_access'@'%';
 
   CREATE USER IF NOT EXISTS 'installation_n8n'@'%' IDENTIFIED BY 'TROQUE_SENHA_3';
   GRANT SELECT, INSERT, DELETE ON DB_InstallationDashboard.employee_managers TO 'installation_n8n'@'%';

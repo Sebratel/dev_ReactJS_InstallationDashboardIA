@@ -132,9 +132,12 @@ const EXECUTAM = 122;
  * `# FALTA MÊS ATIVO`, que a cita, passou a citar duas tabelas. Só que `METAS` NÃO TEM
  * relacionamento nenhum: nada propaga até ela, e é exatamente isso que se quer — o
  * valor é o mesmo em qualquer contexto de filtro, como era com a constante. Ela entra
- * na contagem porque a regra aqui é sintática; não entra na superfície de erro.
+ * **24 desde 07/12/2026:** `# META` passou a ler a meta da competência em tela
+ * (`business_goals_monthly`) consultando `CALENDARIO INSTALADO[DATA INSTALADO]` e fazendo
+ * `LOOKUPVALUE` em `METAS`. Como cita duas tabelas sem `TREATAS`, ela também entra na
+ * contagem sintática (de 23 para 24).
  */
-const CRUZAM_SEM_TREATAS = 23;
+const CRUZAM_SEM_TREATAS = 24;
 
 /**
  * Dessas, quantas o dataset sintético consegue **mostrar** mudando de valor
@@ -319,7 +322,9 @@ test(`o avaliador executa ${EXECUTAM} expressões reais de ponta a ponta`, () =>
  * resolvido, mas porque o dataset sintético inventava as linhas. É a diferença
  * entre um teste que prova algo e um teste que se autoconvence.
  */
-const MATERIALIZACAO_DESTRAVA = 46;
+// 46 -> 48 em 07/12/2026: `# META` e `# FALTA MÊS ATIVO` passaram a consultar a calculada
+// `CALENDARIO INSTALADO` para resolver a meta mensal da competência em tela.
+const MATERIALIZACAO_DESTRAVA = 48;
 
 test(`sem materializar as 7, ${MATERIALIZACAO_DESTRAVA} expressões deixam de executar`, () => {
   const model = SemanticModel.fromSpecsDir(SPECS);

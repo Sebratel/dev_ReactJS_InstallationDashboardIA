@@ -84,6 +84,14 @@ faixas:
       - visual: b191d2c2621275eb43b3
         span: 12
         render: clusteredColumnChart
+  # 08/12/2026 — pedido #5 (Liathiele), aprovado pelo Erick: visão histórica diária
+  # consolidada do backlog (sem o corte fixo de 7 dias do visual acima), filtrável
+  # pelos chips de Tipo de Solicitação. Visual nativo em visuais-novos/relatorio-do-mes.yaml.
+  - altura: grafico
+    colunas:
+      - visual: mes-backlog-historico-diario
+        span: 12
+        render: clusteredColumnChart
   - titulo: Análise detalhada
     altura: matriz
     colunas:

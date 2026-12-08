@@ -1,32 +1,27 @@
-// O estado da tela — página, filtros e campos clicados — lido da URL pelo react-router
-// (fase 3 de `docs/PLANO-PADROES-FRONTEND.md`).
+// O estado da tela — página na URL (`?pagina=<id>`), filtros e cliques na memória da
+// sessão da aba (`store/filtrosSessaoStore.ts`).
 //
-// **A URL é a fonte, não uma cópia.** Até a fase 2 o estado morava em três `useState`
-// do `App.tsx` e a URL o seguia por um efeito, com `pushState`/`replaceState` e um
-// ouvinte de `popstate` escritos à mão — e um `useRef` dizendo de onde veio cada mudança
-// para decidir entre empilhar e substituir. Agora voltar e avançar não precisam de
-// ouvinte nenhum: o roteador muda a localização e o estado é ela.
+// Decisão de 08/12/2026 (item 15 — Liathiele, aprovado pelo Erick):
+//   - Trocar de aba e voltar mantém os filtros selecionados durante a sessão (tanto os
+//     próprios de cada aba quanto os compatíveis herdados entre abas).
+//   - Nenhum filtro viaja na URL (sem link compartilhável de filtro).
+//   - Atualizar a página (F5/Refresh) ou fechar a guia limpa a memória da sessão e
+//     devolve todas as telas ao filtro padrão (`filtrosPadrao`).
 //
-// **O clique EMPILHA; o resto SUBSTITUI.** Filtragem cruzada é exploração: a pessoa
-// clica em cinco categorias seguidas e espera que voltar desfaça. Os seletores da barra
-// e a troca de aba não empilham — ali o valor muda a cada caixa marcada, e o histórico
-// viraria uma pilha de passos que ninguém quer desfazer um a um.
-//
-// **As ações leem a URL NA HORA** (`window.location`), e não o estado do último render:
-// duas mudanças seguidas antes do render seguinte (marcar duas caixas depressa) leriam
-// a mesma seleção velha, e a segunda apagaria a primeira.
+// **As ações leem o estado síncrono do store (`getState()`)**, e não o último render:
+// duas mudanças seguidas antes do render seguinte (marcar Dia e Mês na árvore de data)
+// enxergam a mudança anterior imediatamente, sem uma apagar a outra.
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import type { DashboardDaLista, FiltroDaTela, Valor } from '../services/dashboardService.ts';
+import { useFiltrosSessaoStore, type EstadoDeFiltrosDaAba } from '../store/filtrosSessaoStore.ts';
 import { filtrosAoTrocarDeAba } from '../utils/filtrosEntreAbas.ts';
 import { filtrosPadrao } from '../utils/filtrosPadrao.ts';
 import {
   alternaAlvos,
   aplicaSelecao,
   chaveDeCampo,
-  escreveRota,
-  filtrosDaRota,
   leRota,
   type AlvoDeFiltro,
   type CampoClicado,
@@ -37,41 +32,55 @@ export interface EstadoDaTela {
   atual: string | null;
   filtros: FiltroDaTela[];
   clicados: CampoClicado[];
-  /** Filtros da URL que não decodificaram. A tela avisa em vez de calar. */
+  /** Mantido por compatibilidade com a casca; sempre vazio sem filtros na URL. */
   invalidos: string[];
   /**
-   * Troca de aba: o padrão da página nova MAIS o que ela também sabe recortar do que
-   * estava valendo (`utils/filtrosEntreAbas.ts`). Sem clicados. Substitui.
+   * Troca de aba: preserva os filtros salvos da aba de destino nesta sessão (ou o padrão
+   * dela, se ainda não visitada) MAIS os filtros compatíveis da aba atual. Substitui.
    */
   escolhe: (id: string) => void;
-  /**
-   * A URL não trouxe página: abre esta, mantendo o filtro que o link trouxe (ou o
-   * padrão dela, se não trouxe nenhum). Substitui.
-   */
+  /** A URL não trouxe página: abre esta com os filtros da sessão (ou o padrão dela). */
   iniciaEm: (id: string) => void;
   /** Um seletor mudou (ou o chip saiu). Tira a marca de clique daquela coluna. Substitui. */
   mudaFiltro: (tabela: string, coluna: string, valores: Valor[], nivel?: string | null) => void;
   /** O clique num visual: aplica a tupla inteira, ou a desfaz se já estiver valendo. Empilha. */
   aoFiltrarAlvos: (alvos: readonly AlvoDeFiltro[]) => void;
-  /**
-   * Tira TODO filtro da página — seletores, cliques e o recorte padrão (o mês corrente).
-   * Empilha: é o passo que mais se quer desfazer com o voltar.
-   */
+  /** Tira TODO filtro da página — seletores, cliques e o recorte padrão. Empilha. */
   limpaFiltros: () => void;
 }
 
-/** O estado na URL de AGORA — ver o cabeçalho. */
-function agora() {
+const SEM_INVALIDOS: string[] = [];
+
+/** Query string limpa contendo apenas a página ativa — nunca carrega filtros na URL. */
+function buscaDaPagina(pagina: string): string {
+  const parametros = new URLSearchParams();
+  parametros.set('pagina', pagina);
+  return `?${parametros.toString()}`;
+}
+
+/** O estado atual da página (sessão em memória ou padrão de abertura). */
+function estadoDaPagina(
+  pagina: string | null,
+  porPagina: Record<string, EstadoDeFiltrosDaAba>,
+): EstadoDeFiltrosDaAba {
+  if (!pagina) return { filtros: [], clicados: [] };
+  const salvo = porPagina[pagina];
+  if (salvo) return salvo;
+  return { filtros: filtrosPadrao(pagina), clicados: [] };
+}
+
+/** O estado de AGORA (página da URL + filtros síncronos do store em memória). */
+function agora(): { pagina: string | null; filtros: FiltroDaTela[]; clicados: CampoClicado[] } {
   const rota = leRota(window.location.search, window.location.pathname);
-  return { pagina: rota.pagina, filtros: filtrosDaRota(rota), clicados: rota.clicados };
+  const { porPagina } = useFiltrosSessaoStore.getState();
+  const atual = estadoDaPagina(rota.pagina, porPagina);
+  return { pagina: rota.pagina, filtros: atual.filtros, clicados: atual.clicados };
 }
 
 /**
  * O que um clique num visual faz com os campos marcados como clicados: as colunas do
  * alvo que CONTINUAM filtradas depois da alternância entram; as que saíram (o segundo
- * clique, que desfaz) saem. Sem isto, desfazer deixaria a coluna marcada e o visual
- * seguiria auto-excluindo um filtro que já não existe. Exportado para a previsão do
- * clique (`usePreCargas`) fazer a mesma conta.
+ * clique, que desfaz) saem. Exportado para a previsão do clique (`usePreCargas`).
  */
 export function aplicaClique(
   filtros: readonly FiltroDaTela[],
@@ -104,8 +113,6 @@ export function aplicaSeletor(
 ): { filtros: FiltroDaTela[]; clicados: CampoClicado[] } {
   return {
     filtros: aplicaSelecao(filtros, tabela, coluna, valores, nivel),
-    // A escolha passou a ser do controle, e controle recorta tudo — inclusive o visual
-    // que desenha a coluna. Deixar a marca faria o gráfico ignorar o próprio seletor.
     clicados: clicados.filter(
       (campoClicado) => chaveDeCampo(campoClicado) !== chaveDeCampo({ tabela, coluna }),
     ),
@@ -113,99 +120,110 @@ export function aplicaSeletor(
 }
 
 /**
- * @param paginas a lista da API. Serve só para saber o que a aba de DESTINO recorta, na
+ * @param paginas a lista da API. Serve para saber o que a aba de DESTINO recorta, na
  *   troca de aba. Vazia (a lista ainda não chegou) herda nada — falha fechado.
  */
 export function useEstadoDaTela(paginas: readonly DashboardDaLista[] = []): EstadoDaTela {
   const { search, pathname } = useLocation();
   const navigate = useNavigate();
+  const porPagina = useFiltrosSessaoStore((estado) => estado.porPagina);
   const rota = useMemo(() => leRota(search, pathname), [search, pathname]);
-  const filtros = useMemo(() => filtrosDaRota(rota), [rota]);
+  const atualDaSessao = useMemo(
+    () => estadoDaPagina(rota.pagina, porPagina),
+    [rota.pagina, porPagina],
+  );
 
-  // Sempre para `/`: um link antigo com a página no caminho (`/visao-geral`) continua
-  // abrindo, mas a página seguinte vai no parâmetro — com as duas na URL, o caminho
-  // venceria (`leRota`) e trocar de aba não trocaria nada.
-  const vai = useCallback(
-    (
-      pagina: string,
-      filtro: readonly FiltroDaTela[],
-      campo: readonly CampoClicado[],
-      empilha: boolean,
-    ) =>
-      navigate(
-        { pathname: '/', search: escreveRota(pagina, filtro, campo) },
-        { replace: !empilha },
-      ),
+  // Links antigos com `?filtro=`, `?clicado=` ou `?limpo=` são higienizados na abertura:
+  // filtros vivem só na memória da sessão, e F5 sempre volta ao padrão da página.
+  useEffect(() => {
+    if (!rota.pagina) return;
+    const temParametroDeFiltro =
+      rota.filtros.length > 0 || rota.clicados.length > 0 || rota.limpo || rota.invalidos.length > 0;
+    if (temParametroDeFiltro) {
+      void navigate({ pathname: '/', search: buscaDaPagina(rota.pagina) }, { replace: true });
+    }
+  }, [rota, navigate]);
+
+  const vaiParaPagina = useCallback(
+    (pagina: string, empilha: boolean) =>
+      navigate({ pathname: '/', search: buscaDaPagina(pagina) }, { replace: !empilha }),
     [navigate],
   );
 
   const escolhe = useCallback(
     (id: string) => {
-      // Lê a URL NA HORA, como as outras ações — ver o cabeçalho.
+      const estadoAtual = agora();
+      const store = useFiltrosSessaoStore.getState();
       const destino = paginas.find((pagina) => pagina.id === id);
-      void vai(id, filtrosAoTrocarDeAba(agora().filtros, filtrosPadrao(id), destino?.colunas), [], false);
+      const salvoNoDestino = store.porPagina[id];
+      const baseDoDestino = salvoNoDestino ? salvoNoDestino.filtros : filtrosPadrao(id);
+      const proximosFiltros = filtrosAoTrocarDeAba(
+        estadoAtual.filtros,
+        baseDoDestino,
+        destino?.colunas,
+      );
+      store.salva(id, {
+        filtros: proximosFiltros,
+        clicados: salvoNoDestino ? salvoNoDestino.clicados : [],
+      });
+      void vaiParaPagina(id, false);
     },
-    [vai, paginas],
+    [vaiParaPagina, paginas],
   );
 
   const iniciaEm = useCallback(
     (id: string) => {
-      const rota = leRota(window.location.search, window.location.pathname);
-      void vai(
-        id,
-        rota.filtros.length > 0 || rota.limpo ? rota.filtros : filtrosPadrao(id),
-        rota.clicados,
-        false,
-      );
+      void vaiParaPagina(id, false);
     },
-    [vai],
+    [vaiParaPagina],
   );
 
   const mudaFiltro = useCallback(
     (tabela: string, coluna: string, valores: Valor[], nivel?: string | null) => {
-      const filtroAtual = agora();
-      if (!filtroAtual.pagina) return;
-      const filtro = aplicaSeletor(
-        filtroAtual.filtros,
-        filtroAtual.clicados,
+      const estadoAtual = agora();
+      if (!estadoAtual.pagina) return;
+      const proximo = aplicaSeletor(
+        estadoAtual.filtros,
+        estadoAtual.clicados,
         tabela,
         coluna,
         valores,
         nivel,
       );
-      void vai(filtroAtual.pagina, filtro.filtros, filtro.clicados, false);
+      useFiltrosSessaoStore.getState().salva(estadoAtual.pagina, proximo);
+      void vaiParaPagina(estadoAtual.pagina, false);
     },
-    [vai],
+    [vaiParaPagina],
   );
 
   const aoFiltrarAlvos = useCallback(
     (alvos: readonly AlvoDeFiltro[]) => {
-      const filtroAtual = agora();
-      if (!filtroAtual.pagina) return;
-      // O `filtrosPadrao` é o piso do desfazer — ver `alternaAlvos`.
-      const filtro = aplicaClique(
-        filtroAtual.filtros,
-        filtroAtual.clicados,
+      const estadoAtual = agora();
+      if (!estadoAtual.pagina) return;
+      const proximo = aplicaClique(
+        estadoAtual.filtros,
+        estadoAtual.clicados,
         alvos,
-        filtrosPadrao(filtroAtual.pagina),
+        filtrosPadrao(estadoAtual.pagina),
       );
-      void vai(filtroAtual.pagina, filtro.filtros, filtro.clicados, true);
+      useFiltrosSessaoStore.getState().salva(estadoAtual.pagina, proximo);
+      void vaiParaPagina(estadoAtual.pagina, true);
     },
-    [vai],
+    [vaiParaPagina],
   );
 
   const limpaFiltros = useCallback(() => {
-    const filtro = agora();
-    if (!filtro.pagina) return;
-    // Lista vazia vira `limpo=1` na URL (`escreveRota`), e não o padrão da página.
-    void vai(filtro.pagina, [], [], true);
-  }, [vai]);
+    const estadoAtual = agora();
+    if (!estadoAtual.pagina) return;
+    useFiltrosSessaoStore.getState().salva(estadoAtual.pagina, { filtros: [], clicados: [] });
+    void vaiParaPagina(estadoAtual.pagina, true);
+  }, [vaiParaPagina]);
 
   return {
     atual: rota.pagina,
-    filtros,
-    clicados: rota.clicados,
-    invalidos: rota.invalidos,
+    filtros: atualDaSessao.filtros,
+    clicados: atualDaSessao.clicados,
+    invalidos: SEM_INVALIDOS,
     escolhe,
     iniciaEm,
     mudaFiltro,

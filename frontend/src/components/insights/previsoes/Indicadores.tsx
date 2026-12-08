@@ -23,7 +23,9 @@ function tecnicosEmFaixaAlta(tecnicos: RespostaPrevisoes['premiacao']['tecnicos'
 function descricaoDoFechamento(mes: RespostaPrevisoes['mes']): string {
   const intervalo = `80% de chance entre ${int(mes.p10)} e ${int(mes.p90)}`;
   const mesPassado = `mês passado ${int(mes.totalMesAnterior)}`;
-  const meta = mes.meta ? ` · chance de bater a meta ${pct(mes.chanceMeta)}` : '';
+  const meta = mes.meta
+    ? ` · chance de bater a meta ${pct(mes.chanceMeta)}`
+    : ' · sem meta cadastrada';
   return `${intervalo} · ${mesPassado}${meta}`;
 }
 
