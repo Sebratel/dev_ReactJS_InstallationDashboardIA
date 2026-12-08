@@ -15,6 +15,10 @@ import {
   DDL_DAS_METAS_MENSAIS,
   SEMENTE_METAS_MENSAIS,
 } from './loja-metas-maria.ts';
+import {
+  DDL_DOS_TIPOS_PROTOCOLO,
+  SEMENTE_TIPOS_PROTOCOLO,
+} from './loja-tipos-protocolo-maria.ts';
 import { DDL_DA_IA } from './ia/loja-ia.ts';
 import type { LinhasDeAcesso, LojaDeAcesso, Mudanca, RegistroDeAuditoria } from './permissoes.ts';
 
@@ -119,6 +123,8 @@ export const DDL_DA_API = [
   DDL_DAS_METAS,
   DDL_DAS_METAS_MENSAIS,
   SEMENTE_METAS_MENSAIS,
+  DDL_DOS_TIPOS_PROTOCOLO,
+  SEMENTE_TIPOS_PROTOCOLO,
   DDL_DA_IA,
 ];
 

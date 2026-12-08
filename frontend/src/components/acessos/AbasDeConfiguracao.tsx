@@ -7,11 +7,19 @@
 // acessos (altura `matriz`) continua cabendo numa tela; como cartão, viraria o primeiro
 // e a matriz passaria da dobra.
 
-import { Activity, History, Layers, Monitor, Sparkles, Users } from 'lucide-react';
+import { Activity, History, Layers, Monitor, Sparkles, Tags, Target, Users } from 'lucide-react';
 import type { Papel } from '../../services/acessoService.ts';
 import { juntarClasses } from '../../utils/cn.ts';
 
-export type AbaDeConfiguracao = 'usuarios' | 'perfis' | 'uso' | 'ia' | 'sessoes' | 'historico';
+export type AbaDeConfiguracao =
+  | 'usuarios'
+  | 'perfis'
+  | 'uso'
+  | 'metas'
+  | 'protocolos'
+  | 'ia'
+  | 'sessoes'
+  | 'historico';
 
 export const ROTULO_DO_PAPEL: Record<Papel, string> = {
   admin: 'Administrador',
@@ -24,22 +32,28 @@ interface DefinicaoDeAba {
   rotulo: string;
   Icone: typeof Users;
   soAdmin?: boolean;
+  exigeMetas?: boolean;
 }
 
-/** As seções da aba, na ordem de uso: quem acessa primeiro, o resto depois. A IA e as
- *  sessões continuam só para administrador. */
+/** As seções da aba, na ordem de uso: quem acessa primeiro, o resto depois. A IA, os
+ *  tipos de protocolo e as sessões continuam só para administrador; Metas aparece para
+ *  quem tem acesso à aba `metas` (admin sempre tem). */
 export const ABAS_DE_CONFIGURACAO: readonly DefinicaoDeAba[] = [
   { id: 'usuarios', rotulo: 'Usuários e acessos', Icone: Users },
   { id: 'perfis', rotulo: 'Perfis', Icone: Layers },
   { id: 'uso', rotulo: 'Uso das abas', Icone: Activity },
+  { id: 'metas', rotulo: 'Metas', Icone: Target, exigeMetas: true },
+  { id: 'protocolos', rotulo: 'Tipos de protocolo', Icone: Tags, soAdmin: true },
   { id: 'ia', rotulo: 'Provedor de IA', Icone: Sparkles, soAdmin: true },
   { id: 'sessoes', rotulo: 'Sessões abertas', Icone: Monitor, soAdmin: true },
   { id: 'historico', rotulo: 'Histórico', Icone: History },
 ];
 
 /** As abas que esta conta vê. */
-export function abasVisiveis(souAdmin: boolean): DefinicaoDeAba[] {
-  return ABAS_DE_CONFIGURACAO.filter((aba) => souAdmin || !aba.soAdmin);
+export function abasVisiveis(souAdmin: boolean, temMetas: boolean = souAdmin): DefinicaoDeAba[] {
+  return ABAS_DE_CONFIGURACAO.filter(
+    (aba) => (souAdmin || !aba.soAdmin) && (temMetas || !aba.exigeMetas),
+  );
 }
 
 interface AbasDeConfiguracaoProps {

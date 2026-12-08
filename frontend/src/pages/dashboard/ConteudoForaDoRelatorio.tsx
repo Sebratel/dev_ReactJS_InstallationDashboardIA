@@ -18,6 +18,8 @@ interface ConteudoForaDoRelatorioProps {
   abaAberta: string | null;
   /** O título da aba, mostrado no esqueleto enquanto o pacote de Insights baixa. */
   titulo: string;
+  /** Se a conta atual tem acesso à gestão de Metas (exibe a sub-aba em Configurações). */
+  temMetas?: boolean;
   /** Mede a distância do topo do conteúdo até o primeiro card (`--h-antes`) — a matriz
    *  da aba Configurações é um cartão, e a altura dela sai de `--util`. */
   refDoEspacoAntesDosVisuais: RefObject<HTMLDivElement | null>;
@@ -35,12 +37,13 @@ export function ConteudoForaDoRelatorio({
   especie,
   abaAberta,
   titulo,
+  temMetas,
   refDoEspacoAntesDosVisuais,
 }: ConteudoForaDoRelatorioProps) {
   return (
     <div ref={refDoEspacoAntesDosVisuais} className="flex flex-col gap-[var(--gap)]">
       {especie === 'metas' ? <Metas /> : null}
-      {especie === 'permissoes' ? <GestaoDeAcessos /> : null}
+      {especie === 'permissoes' ? <GestaoDeAcessos temMetas={temMetas} /> : null}
       {especie === 'insights' ? <AbaDeInsights abaAberta={abaAberta} titulo={titulo} /> : null}
     </div>
   );

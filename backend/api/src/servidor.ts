@@ -28,6 +28,7 @@
 
 import crypto from 'node:crypto';
 import { ErroDeMeta, mesDe } from './loja-metas-maria.ts';
+import { ErroDeTipoProtocolo } from './loja-tipos-protocolo-maria.ts';
 import { criaLojaDeIaArquivo, ErroDeIa, type LojaDeIa } from './ia/loja-ia.ts';
 import { VISUAIS_IA, ehVisualComIa, infoDoVisualIa } from './ia/visuais-ia.ts';
 import { CacheInsightsIa, gerarInsightsDoVisual } from './ia/insights.ts';
@@ -279,6 +280,9 @@ export class Servidor {
       | 'avisoDasPaginas'
       | 'usoDasTelas'
       | 'metas'
+      | 'tiposProtocolo'
+      | 'catalogoTiposVoalle'
+      | 'tokenTiposProtocolo'
       | 'insights'
       | 'ia'
       | 'sombraAoVivo'
@@ -296,6 +300,9 @@ export class Servidor {
       | 'modoDosFiltros'
       | 'usoDasTelas'
       | 'metas'
+      | 'tiposProtocolo'
+      | 'catalogoTiposVoalle'
+      | 'tokenTiposProtocolo'
       | 'insights'
       | 'ia'
       | 'sombraAoVivo'
@@ -899,6 +906,9 @@ export class Servidor {
     // CSRF estrita da gestao de acesso — a unica cliente legitima e a tela.
     const ehGestaoDeMetas = rota === '/api/admin/metas' || rota.startsWith('/api/admin/metas/');
     const ehGestaoDeIa = rota === '/api/admin/ia' || rota.startsWith('/api/admin/ia/');
+    const ehGestaoDeTiposProtocolo =
+      rota === '/api/admin/tipos-protocolo' || rota.startsWith('/api/admin/tipos-protocolo/');
+    const ehTiposProtocoloAtivos = rota === '/api/tipos-protocolo/ativos';
     const ehInsightsVisual = /^\/api\/dashboards\/[^/]+\/insights\/[^/]+$/.test(rota);
     const ehRegistroDeUso = rota === '/api/uso/abertura';
     const ehPedidoDeRefresh = rota === '/api/refresh';
@@ -907,7 +917,7 @@ export class Servidor {
       responde(res, 405, { erro: 'Esta rota aceita somente POST.' });
       return;
     }
-    if ((ehGestaoDeAcesso || ehGestaoDeSessao || ehGestaoDeMetas || ehGestaoDeIa || ehInsightsVisual || ehRegistroDeUso || ehPedidoDeRefresh) && req.method === 'POST') {
+    if ((ehGestaoDeAcesso || ehGestaoDeSessao || ehGestaoDeMetas || ehGestaoDeIa || ehGestaoDeTiposProtocolo || ehInsightsVisual || ehRegistroDeUso || ehPedidoDeRefresh) && req.method === 'POST') {
       const temOrigem = typeof req.headers.origin === 'string' || typeof req.headers.referer === 'string';
       if (!temOrigem || !this.origemPermitida(req)) {
         this.registraEventoSeg(req, 403, 'csrf-gestao-de-acesso');
@@ -921,6 +931,7 @@ export class Servidor {
           `— as únicas exceções são POST /auth/google, /auth/firebase, /auth/interno, /auth/logout` +
           `, /api/admin/acessos/* (gestão de acessos, só admin/dev), /api/admin/sessoes/* (só admin)` +
           `, /api/admin/metas (a meta de negócio, só quem tem a aba "Metas")` +
+          `, /api/admin/tipos-protocolo/* (só admin)` +
           ` e /api/uso/abertura (a própria pessoa registra a aba aberta).`,
       });
       return;
@@ -1002,6 +1013,9 @@ export class Servidor {
           return;
         }
       }
+      if (ehTiposProtocoloAtivos && this.tokenTiposProtocoloValido(req)) {
+        return await this.tiposProtocoloAtivos(res);
+      }
       if (!quem) {
         this.registraEventoSeg(req, 401, 'sessao-ausente-ou-invalida');
         responde(res, 401, { erro: 'Sessão inválida ou ausente. Faça login em /auth/firebase ou /auth/google.' });
@@ -1024,6 +1038,8 @@ export class Servidor {
       if (ehGestaoDeSessao) return this.gestaoDeSessao(req, res, rota, quem);
       if (ehGestaoDeMetas) return this.gestaoDeMetas(req, res, rota, quem);
       if (ehGestaoDeIa) return this.gestaoDeIa(req, res, rota, quem);
+      if (ehGestaoDeTiposProtocolo) return await this.gestaoDeTiposProtocolo(req, res, rota, url, quem);
+      if (ehTiposProtocoloAtivos) return await this.tiposProtocoloAtivos(res);
       if (rota === '/api/insights' || rota.startsWith('/api/insights/')) return await this.insightsDaInstalacao(req, res, rota, quem);
       if (rota === '/api/dashboards') return this.lista(res, quem);
       if (rota === '/api/eventos') return this.eventos(req, res, quem);
@@ -1682,6 +1698,175 @@ export class Servidor {
       });
     } catch (err) {
       if (err instanceof ErroDeIa) {
+        responde(res, err.status, { erro: err.message, publico: true });
+        return;
+      }
+      throw err;
+    }
+  }
+
+  /** Verifica se o header `Authorization: Bearer ...` ou `X-Protocol-Types-Token` casa com o segredo configurado. */
+  private tokenTiposProtocoloValido(req: http.IncomingMessage): boolean {
+    const esperado = this.opts.tokenTiposProtocolo?.trim();
+    if (!esperado) return false;
+    const auth = req.headers.authorization;
+    const bearer =
+      typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ')
+        ? auth.slice(7).trim()
+        : '';
+    const cabecalho = typeof req.headers['x-protocol-types-token'] === 'string'
+      ? req.headers['x-protocol-types-token'].trim()
+      : '';
+    const recebido = bearer || cabecalho;
+    return recebido.length > 0 && tokensIguais(recebido, esperado);
+  }
+
+  /**
+   * `GET /api/tipos-protocolo/ativos` — endpoint de integração para scripts externos
+   * (e leitores autenticados) consultarem os IDs ativos configurados em
+   * `DB_InstallationDashboard.protocol_types`.
+   */
+  private async tiposProtocoloAtivos(res: http.ServerResponse): Promise<void> {
+    const loja = this.opts.tiposProtocolo;
+    if (!loja) {
+      responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
+      return;
+    }
+    try {
+      const todos = await loja.le();
+      const ativos = todos
+        .filter((item) => item.active)
+        .sort((a, b) => a.id - b.id);
+      res.setHeader('Cache-Control', 'no-store');
+      responde(res, 200, {
+        tabela: 'DB_InstallationDashboard.protocol_types',
+        ids: ativos.map((item) => item.id),
+        itens: ativos.map((item) => ({ id: item.id, title: item.title })),
+      });
+    } catch (err) {
+      if (err instanceof ErroDeTipoProtocolo) {
+        responde(res, err.status, { erro: err.message, publico: true });
+        return;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * `/api/admin/tipos-protocolo` — gestão dos tipos de protocolo do Voalle habilitados no
+   * dashboard e para scripts externos (`loja-tipos-protocolo-maria.ts`).
+   * Restrita a administradores (`papelDe(quem) === 'admin'`).
+   *
+   *   GET          → lista todos os tipos configurados em `DB_InstallationDashboard.protocol_types`
+   *   GET  /voalle → catálogo completo de `incident_types` no Voalle (`?atualizar=1` ignora cache)
+   *   POST         → adiciona/reativa `{ id, title }`
+   *   POST /ativo  → ativa/desativa `{ id, active }`
+   *   POST /remover→ remove `{ id }`
+   */
+  private async gestaoDeTiposProtocolo(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    rota: string,
+    url: URL,
+    quem: Identidade,
+  ): Promise<void> {
+    if (this.opts.acesso.papelDe(quem) !== 'admin') {
+      this.registraEventoSeg(req, 403, 'tipos-protocolo-sem-admin', quem.usuario);
+      responde(res, 403, { erro: 'Só administrador gerencia os tipos de protocolo.' });
+      return;
+    }
+    const sub = rota.slice('/api/admin/tipos-protocolo'.length);
+
+    if (req.method !== 'POST') {
+      if (sub === '/voalle') {
+        const catalogo = this.opts.catalogoTiposVoalle;
+        if (!catalogo) {
+          responde(res, 503, {
+            erro: 'Catálogo do Voalle indisponível neste ambiente (credenciais VOALLE_* ausentes).',
+            publico: true,
+          });
+          return;
+        }
+        try {
+          const forcar = url.searchParams.get('atualizar') === '1';
+          const resultado = await catalogo.lista(forcar);
+          res.setHeader('Cache-Control', 'no-store');
+          responde(res, 200, resultado);
+        } catch (err) {
+          if (err instanceof ErroDeTipoProtocolo) {
+            responde(res, err.status, { erro: err.message, publico: true });
+            return;
+          }
+          throw err;
+        }
+        return;
+      }
+      if (sub !== '') {
+        responde(res, 404, { erro: `'${sub}' não aceita GET em /api/admin/tipos-protocolo.` });
+        return;
+      }
+      const loja = this.opts.tiposProtocolo;
+      if (!loja) {
+        responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
+        return;
+      }
+      try {
+        const itens = await loja.le();
+        res.setHeader('Cache-Control', 'no-store');
+        responde(res, 200, {
+          eu: { usuario: quem.usuario },
+          tabela: 'DB_InstallationDashboard.protocol_types',
+          itens,
+          idsAtivos: itens.filter((i) => i.active).map((i) => i.id).sort((a, b) => a - b),
+        });
+      } catch (err) {
+        if (err instanceof ErroDeTipoProtocolo) {
+          responde(res, err.status, { erro: err.message, publico: true });
+          return;
+        }
+        throw err;
+      }
+      return;
+    }
+
+    const loja = this.opts.tiposProtocolo;
+    if (!loja) {
+      responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
+      return;
+    }
+
+    let corpo: Record<string, unknown>;
+    try {
+      const c = parseJsonSeguro(await leCorpo(req));
+      if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('corpo não é objeto');
+      corpo = c as Record<string, unknown>;
+    } catch {
+      responde(res, 400, { erro: 'Corpo inválido: esperado um objeto JSON.' });
+      return;
+    }
+
+    try {
+      let itens;
+      if (sub === '') {
+        itens = await loja.adiciona(corpo.id, corpo.title, quem.usuario);
+      } else if (sub === '/ativo') {
+        itens = await loja.alternaAtivo(corpo.id, corpo.active, quem.usuario);
+      } else if (sub === '/remover') {
+        itens = await loja.remove(corpo.id, quem.usuario);
+      } else {
+        responde(res, 404, {
+          erro: `'${sub}' não existe em /api/admin/tipos-protocolo. Sub-rotas: /ativo, /remover.`,
+        });
+        return;
+      }
+      responde(res, 200, {
+        eu: { usuario: quem.usuario },
+        tabela: 'DB_InstallationDashboard.protocol_types',
+        itens,
+        idsAtivos: itens.filter((i) => i.active).map((i) => i.id).sort((a, b) => a - b),
+      });
+    } catch (err) {
+      if (err instanceof ErroDeTipoProtocolo) {
         responde(res, err.status, { erro: err.message, publico: true });
         return;
       }

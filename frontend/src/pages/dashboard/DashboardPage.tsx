@@ -42,6 +42,7 @@ import { usePreCargaDeAcessos } from '../../hooks/usePreCargaDeAcessos.ts';
 import { useAvisoDeAlteracaoNaoSalva } from '../../hooks/useAvisoDeAlteracaoNaoSalva.ts';
 import { useRegistroDeAbertura } from '../../hooks/useRegistroDeAbertura.ts';
 import {
+  ABA_METAS,
   ABA_OPERACAO,
   ABA_PERMISSOES,
   ABA_PREVISOES,
@@ -109,12 +110,10 @@ export function DashboardPage() {
   const usuarioAtual = useEu().data ?? null;
   const pendentes = useRascunhoDeAcessos((rascunho) => rascunho.pendentes);
   const podeGerir = usuarioAtual?.podeGerir === true;
+  const temAcessoMetas = (usuarioAtual?.abasExtras ?? []).some((aba) => aba.id === ABA_METAS);
 
-  // As abas fora do relatório, na ordem em que aparecem à direita da faixa. A de
-  // Configurações sai do papel (admin/dev) e vai por ÚLTIMO, encostada na direita, com a
-  // engrenagem; as outras saem do servidor, que já aplicou o acesso por aba. O id dela na
-  // URL continua `permissoes`: link e favorito antigos seguem abrindo a mesma tela.
-  const abasExtras = useMemo(
+  // Todas as abas extras autorizadas pelo servidor (para validar acesso por URL/link).
+  const abasExtrasAutorizadas = useMemo(
     () => [
       ...(usuarioAtual?.abasExtras ?? []).map((aba) => ({
         id: aba.id,
@@ -135,11 +134,21 @@ export function DashboardPage() {
     [usuarioAtual?.podeGerir, usuarioAtual?.abasExtras, pendentes],
   );
 
+  // Para quem vê Configurações (admin/dev), "Metas" mora dentro de Configurações e sai da
+  // barra superior para não duplicar; gestores sem Configurações continuam vendo "Metas" ali.
+  const abasExtras = useMemo(
+    () =>
+      podeGerir
+        ? abasExtrasAutorizadas.filter((aba) => aba.id !== ABA_METAS)
+        : abasExtrasAutorizadas,
+    [abasExtrasAutorizadas, podeGerir],
+  );
+
   const liberada = abaLiberada(especieDaAba, {
     listaDePaginasChegou: dashboardsQ.data !== undefined,
     podeGerir,
     paginasDoRelatorio: paginas,
-    abasExtras,
+    abasExtras: abasExtrasAutorizadas,
     abaAberta: atual,
   });
 
@@ -301,6 +310,7 @@ export function DashboardPage() {
           especie={especieDaAba}
           abaAberta={atual}
           titulo={titulo}
+          temMetas={temAcessoMetas}
           refDoEspacoAntesDosVisuais={antesDosVisuaisRef}
         />
       )}

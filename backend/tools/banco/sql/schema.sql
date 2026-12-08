@@ -235,3 +235,34 @@ CREATE TABLE IF NOT EXISTS DB_InstallationDashboard.business_goals_monthly (
 -- Carga inicial: meta vigente de novembro/2026 (2566). `IGNORE` preserva edições posteriores.
 INSERT IGNORE INTO DB_InstallationDashboard.business_goals_monthly (goal_id, month, goal_value, updated_by)
 VALUES ('meta_mes', '2026-11', 2566, 'schema.sql');
+
+-- ============================================================================
+-- Tipos de protocolo configuráveis (08/12/2026)
+-- ============================================================================
+-- Lista oficial de `incident_types.id` do Voalle gerenciada em Configurações ->
+-- Tipos de protocolo. Consumida pelo refresh do dashboard e por scripts externos.
+CREATE TABLE IF NOT EXISTS DB_InstallationDashboard.protocol_types (
+  incident_type_id INT          NOT NULL PRIMARY KEY,
+  title            VARCHAR(255) NOT NULL,
+  active           TINYINT(1)   NOT NULL DEFAULT 1,
+  updated_at       DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  updated_by       VARCHAR(254) NOT NULL,
+  KEY by_active (active, title)
+) ENGINE = InnoDB;
+
+INSERT IGNORE INTO DB_InstallationDashboard.protocol_types (incident_type_id, title, active, updated_by)
+VALUES
+  (12,   'TEC - Instalação de Fibra',               1, 'schema.sql'),
+  (15,   'TEC - Troca de Endereço',                 1, 'schema.sql'),
+  (249,  'TEC - Instalação de Rádio',               1, 'schema.sql'),
+  (268,  'TEC - Migração com troca de Equipamento', 1, 'schema.sql'),
+  (279,  'TEC - Instalação de Roteador Adicional',  1, 'schema.sql'),
+  (1014, 'TEC - Instalação de Fibra – CORPORATIVO', 1, 'schema.sql'),
+  (1015, 'TEC - Instalação de Radio – CORPORATIVO', 1, 'schema.sql'),
+  (1136, 'TEC - Instalação de Fibra - Cortesia',    1, 'schema.sql'),
+  (1160, 'TEC - Suporte de Retorno Prioritário',    1, 'schema.sql'),
+  (1254, '#HR - TEC - Instalação de Fibra',         1, 'schema.sql'),
+  (1255, '#HR - TEC - Instalação de Fibra',         1, 'schema.sql'),
+  (1256, '#HR - TEC - Troca de Endereço',           1, 'schema.sql'),
+  (1297, 'TEC-CORP-ATIVACAO',                       1, 'schema.sql'),
+  (1298, 'TEC-CORP-TROCA-ENDERECO',                 1, 'schema.sql');

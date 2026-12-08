@@ -25,13 +25,52 @@ import {
 import { AbaDeUsuarios } from './AbaDeUsuarios.tsx';
 import { HistoricoDeAcessos } from './HistoricoDeAcessos.tsx';
 import { PerfisDeAcesso } from './PerfisDeAcesso.tsx';
+import { Metas } from '../metas/Metas.tsx';
 import { ProvedorDeIA } from './ProvedorDeIA.tsx';
 import { SessoesAtivas } from './SessoesAtivas.tsx';
+import { TiposDeProtocolo } from './TiposDeProtocolo.tsx';
 import { UsoDasTelas } from './UsoDasTelas.tsx';
 
 export { CHAVE_ACESSOS };
 
-export function GestaoDeAcessos() {
+function SecaoAberta(props: {
+  secao: AbaDeConfiguracao;
+  matriz: NonNullable<ReturnType<typeof useQuery<Awaited<ReturnType<typeof pegaMatriz>>>>['data']>;
+  souAdmin: boolean;
+  podeVerMetas: boolean;
+  acoes: ReturnType<typeof useAcoesDeAcesso>;
+  emailsSelecionados: ReadonlySet<string>;
+  aoMudarSelecao: (emails: ReadonlySet<string>) => void;
+}) {
+  switch (props.secao) {
+    case 'usuarios':
+      return (
+        <AbaDeUsuarios
+          matriz={props.matriz}
+          souAdmin={props.souAdmin}
+          acoes={props.acoes}
+          emailsSelecionados={props.emailsSelecionados}
+          aoMudarSelecao={props.aoMudarSelecao}
+        />
+      );
+    case 'perfis':
+      return <PerfisDeAcesso m={props.matriz} aoAtualizar={props.acoes.aoAtualizar} />;
+    case 'uso':
+      return <UsoDasTelas />;
+    case 'metas':
+      return props.podeVerMetas ? <Metas /> : null;
+    case 'protocolos':
+      return props.souAdmin ? <TiposDeProtocolo /> : null;
+    case 'ia':
+      return props.souAdmin ? <ProvedorDeIA /> : null;
+    case 'sessoes':
+      return props.souAdmin ? <SessoesAtivas eu={props.matriz.eu.usuario} /> : null;
+    case 'historico':
+      return <HistoricoDeAcessos />;
+  }
+}
+
+export function GestaoDeAcessos({ temMetas }: { temMetas?: boolean } = {}) {
   // Ao contrário do dado das páginas, a matriz não tem aviso do servidor quando muda: outra
   // aba do navegador, ou outro admin, salva e esta continuava mostrando quem já saiu (até
   // o F5). Reler ao abrir a aba e ao voltar o foco é barato — o GET lê a memória da API.
@@ -55,10 +94,11 @@ export function GestaoDeAcessos() {
   }
 
   const souAdmin = matriz.eu.papel === 'admin';
+  const podeVerMetas = temMetas ?? souAdmin;
   // Uma seção por vez, em abas — como as Configurações da Manutenção e a casca padrão.
   // Antes as sete seções vinham empilhadas numa página de ~2.200px, e a de baixo
   // (histórico) só aparecia rolando três telas.
-  const abas = abasVisiveis(souAdmin);
+  const abas = abasVisiveis(souAdmin, podeVerMetas);
   const secaoAberta = abas.some((aba) => aba.id === secaoEscolhida) ? secaoEscolhida : 'usuarios';
 
   return (
@@ -70,28 +110,15 @@ export function GestaoDeAcessos() {
         pedidos={matriz.pedidos.length}
         quem={`${matriz.eu.usuario} · ${ROTULO_DO_PAPEL[matriz.eu.papel]}`}
       />
-
-      {secaoAberta === 'usuarios' ? (
-        <AbaDeUsuarios
-          matriz={matriz}
-          souAdmin={souAdmin}
-          acoes={acoes}
-          emailsSelecionados={emailsSelecionados}
-          aoMudarSelecao={setEmailsSelecionados}
-        />
-      ) : null}
-
-      {secaoAberta === 'perfis' ? (
-        <PerfisDeAcesso m={matriz} aoAtualizar={acoes.aoAtualizar} />
-      ) : null}
-
-      {secaoAberta === 'uso' ? <UsoDasTelas /> : null}
-
-      {secaoAberta === 'ia' && souAdmin ? <ProvedorDeIA /> : null}
-
-      {secaoAberta === 'sessoes' && souAdmin ? <SessoesAtivas eu={matriz.eu.usuario} /> : null}
-
-      {secaoAberta === 'historico' ? <HistoricoDeAcessos /> : null}
+      <SecaoAberta
+        secao={secaoAberta}
+        matriz={matriz}
+        souAdmin={souAdmin}
+        podeVerMetas={podeVerMetas}
+        acoes={acoes}
+        emailsSelecionados={emailsSelecionados}
+        aoMudarSelecao={setEmailsSelecionados}
+      />
     </>
   );
 }
