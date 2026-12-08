@@ -1721,6 +1721,32 @@ export class Servidor {
     return recebido.length > 0 && tokensIguais(recebido, esperado);
   }
 
+  private respondeErroDeTipoProtocolo(res: http.ServerResponse, err: unknown): void {
+    if (err instanceof ErroDeTipoProtocolo) {
+      responde(res, err.status, { erro: err.message, publico: true });
+      return;
+    }
+    throw err;
+  }
+
+  private respondeListaTiposProtocolo(
+    res: http.ServerResponse,
+    usuario: string,
+    itens: readonly { id: number; title: string; active: boolean; em: string; por: string }[],
+  ): void {
+    const idsAtivos = itens
+      .filter((item) => item.active)
+      .map((item) => item.id)
+      .sort((primeiro, segundo) => primeiro - segundo);
+    res.setHeader('Cache-Control', 'no-store');
+    responde(res, 200, {
+      eu: { usuario },
+      tabela: 'DB_InstallationDashboard.protocol_types',
+      itens,
+      idsAtivos,
+    });
+  }
+
   /**
    * `GET /api/tipos-protocolo/ativos` — endpoint de integração para scripts externos
    * (e leitores autenticados) consultarem os IDs ativos configurados em
@@ -1736,7 +1762,7 @@ export class Servidor {
       const todos = await loja.le();
       const ativos = todos
         .filter((item) => item.active)
-        .sort((a, b) => a.id - b.id);
+        .sort((primeiro, segundo) => primeiro.id - segundo.id);
       res.setHeader('Cache-Control', 'no-store');
       responde(res, 200, {
         tabela: 'DB_InstallationDashboard.protocol_types',
@@ -1744,11 +1770,94 @@ export class Servidor {
         itens: ativos.map((item) => ({ id: item.id, title: item.title })),
       });
     } catch (err) {
-      if (err instanceof ErroDeTipoProtocolo) {
-        responde(res, err.status, { erro: err.message, publico: true });
+      this.respondeErroDeTipoProtocolo(res, err);
+    }
+  }
+
+  private async catalogoVoalleTipos(res: http.ServerResponse, url: URL): Promise<void> {
+    const catalogo = this.opts.catalogoTiposVoalle;
+    if (!catalogo) {
+      responde(res, 503, {
+        erro: 'Catálogo do Voalle indisponível neste ambiente (credenciais VOALLE_* ausentes).',
+        publico: true,
+      });
+      return;
+    }
+    try {
+      const resultado = await catalogo.lista(url.searchParams.get('atualizar') === '1');
+      res.setHeader('Cache-Control', 'no-store');
+      responde(res, 200, resultado);
+    } catch (err) {
+      this.respondeErroDeTipoProtocolo(res, err);
+    }
+  }
+
+  private async gestaoDeTiposProtocoloGet(
+    res: http.ServerResponse,
+    sub: string,
+    url: URL,
+    quem: Identidade,
+  ): Promise<void> {
+    if (sub === '/voalle') {
+      await this.catalogoVoalleTipos(res, url);
+      return;
+    }
+    if (sub !== '') {
+      responde(res, 404, { erro: `'${sub}' não aceita GET em /api/admin/tipos-protocolo.` });
+      return;
+    }
+    const loja = this.opts.tiposProtocolo;
+    if (!loja) {
+      responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
+      return;
+    }
+    try {
+      this.respondeListaTiposProtocolo(res, quem.usuario, await loja.le());
+    } catch (err) {
+      this.respondeErroDeTipoProtocolo(res, err);
+    }
+  }
+
+  private async gestaoDeTiposProtocoloPost(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    sub: string,
+    quem: Identidade,
+  ): Promise<void> {
+    const loja = this.opts.tiposProtocolo;
+    if (!loja) {
+      responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
+      return;
+    }
+    let corpo: Record<string, unknown>;
+    try {
+      const objeto = parseJsonSeguro(await leCorpo(req));
+      if (!objeto || typeof objeto !== 'object' || Array.isArray(objeto)) {
+        throw new Error('corpo não é objeto');
+      }
+      corpo = objeto as Record<string, unknown>;
+    } catch {
+      responde(res, 400, { erro: 'Corpo inválido: esperado um objeto JSON.' });
+      return;
+    }
+
+    try {
+      let itens;
+      if (sub === '') {
+        itens = await loja.adiciona(corpo.id, corpo.title, quem.usuario);
+      } else if (sub === '/ativo') {
+        itens = await loja.alternaAtivo(corpo.id, corpo.active, quem.usuario);
+      } else if (sub === '/remover') {
+        itens = await loja.remove(corpo.id, quem.usuario);
+      } else {
+        responde(res, 404, {
+          erro: `'${sub}' não existe em /api/admin/tipos-protocolo. Sub-rotas: /ativo, /remover.`,
+        });
         return;
       }
-      throw err;
+      this.respondeListaTiposProtocolo(res, quem.usuario, itens);
+    } catch (err) {
+      this.respondeErroDeTipoProtocolo(res, err);
     }
   }
 
@@ -1776,102 +1885,11 @@ export class Servidor {
       return;
     }
     const sub = rota.slice('/api/admin/tipos-protocolo'.length);
-
     if (req.method !== 'POST') {
-      if (sub === '/voalle') {
-        const catalogo = this.opts.catalogoTiposVoalle;
-        if (!catalogo) {
-          responde(res, 503, {
-            erro: 'Catálogo do Voalle indisponível neste ambiente (credenciais VOALLE_* ausentes).',
-            publico: true,
-          });
-          return;
-        }
-        try {
-          const forcar = url.searchParams.get('atualizar') === '1';
-          const resultado = await catalogo.lista(forcar);
-          res.setHeader('Cache-Control', 'no-store');
-          responde(res, 200, resultado);
-        } catch (err) {
-          if (err instanceof ErroDeTipoProtocolo) {
-            responde(res, err.status, { erro: err.message, publico: true });
-            return;
-          }
-          throw err;
-        }
-        return;
-      }
-      if (sub !== '') {
-        responde(res, 404, { erro: `'${sub}' não aceita GET em /api/admin/tipos-protocolo.` });
-        return;
-      }
-      const loja = this.opts.tiposProtocolo;
-      if (!loja) {
-        responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
-        return;
-      }
-      try {
-        const itens = await loja.le();
-        res.setHeader('Cache-Control', 'no-store');
-        responde(res, 200, {
-          eu: { usuario: quem.usuario },
-          tabela: 'DB_InstallationDashboard.protocol_types',
-          itens,
-          idsAtivos: itens.filter((i) => i.active).map((i) => i.id).sort((a, b) => a - b),
-        });
-      } catch (err) {
-        if (err instanceof ErroDeTipoProtocolo) {
-          responde(res, err.status, { erro: err.message, publico: true });
-          return;
-        }
-        throw err;
-      }
+      await this.gestaoDeTiposProtocoloGet(res, sub, url, quem);
       return;
     }
-
-    const loja = this.opts.tiposProtocolo;
-    if (!loja) {
-      responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
-      return;
-    }
-
-    let corpo: Record<string, unknown>;
-    try {
-      const c = parseJsonSeguro(await leCorpo(req));
-      if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error('corpo não é objeto');
-      corpo = c as Record<string, unknown>;
-    } catch {
-      responde(res, 400, { erro: 'Corpo inválido: esperado um objeto JSON.' });
-      return;
-    }
-
-    try {
-      let itens;
-      if (sub === '') {
-        itens = await loja.adiciona(corpo.id, corpo.title, quem.usuario);
-      } else if (sub === '/ativo') {
-        itens = await loja.alternaAtivo(corpo.id, corpo.active, quem.usuario);
-      } else if (sub === '/remover') {
-        itens = await loja.remove(corpo.id, quem.usuario);
-      } else {
-        responde(res, 404, {
-          erro: `'${sub}' não existe em /api/admin/tipos-protocolo. Sub-rotas: /ativo, /remover.`,
-        });
-        return;
-      }
-      responde(res, 200, {
-        eu: { usuario: quem.usuario },
-        tabela: 'DB_InstallationDashboard.protocol_types',
-        itens,
-        idsAtivos: itens.filter((i) => i.active).map((i) => i.id).sort((a, b) => a - b),
-      });
-    } catch (err) {
-      if (err instanceof ErroDeTipoProtocolo) {
-        responde(res, err.status, { erro: err.message, publico: true });
-        return;
-      }
-      throw err;
-    }
+    await this.gestaoDeTiposProtocoloPost(req, res, sub, quem);
   }
 
   /**

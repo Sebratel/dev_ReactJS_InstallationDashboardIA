@@ -120,9 +120,10 @@ export function mesDe(agora: Date = new Date()): string {
     year: 'numeric',
     month: '2-digit',
   }).formatToParts(agora);
-  const ano = partes.find((p) => p.type === 'year')?.value ?? String(agora.getUTCFullYear());
+  const ano = partes.find((parte) => parte.type === 'year')?.value ?? String(agora.getUTCFullYear());
   const mes =
-    partes.find((p) => p.type === 'month')?.value ?? String(agora.getUTCMonth() + 1).padStart(2, '0');
+    partes.find((parte) => parte.type === 'month')?.value ??
+    String(agora.getUTCMonth() + 1).padStart(2, '0');
   return `${ano}-${mes}`;
 }
 
@@ -143,25 +144,28 @@ export function validaMes(mes: unknown): string {
   return limpo;
 }
 
+function extraiNumeroDaMeta(valor: unknown): number {
+  if (typeof valor === 'number') return valor;
+  if (typeof valor === 'string' && valor.trim() !== '') {
+    return Number(valor.trim().replace(',', '.'));
+  }
+  return Number.NaN;
+}
+
 /**
  * Valida o valor de uma meta conhecida (sem tocar no banco).
  * Falha fechada: chave fora de `METAS_CONHECIDAS` é 400; `null`/`''`/NaN/fora de faixa é 400.
  */
 export function validaMeta(id: unknown, valor: unknown): { id: IdDeMeta; valor: number } {
-  const conhecida = METAS_CONHECIDAS.find((m) => m.id === id);
+  const conhecida = METAS_CONHECIDAS.find((meta) => meta.id === id);
   if (!conhecida) {
-    const nomes = METAS_CONHECIDAS.map((m) => m.id).join(', ');
+    const nomes = METAS_CONHECIDAS.map((meta) => meta.id).join(', ');
     throw new ErroDeMeta(400, `Meta desconhecida. As que existem: ${nomes}.`);
   }
   // `Number(null)` e `Number('')` dão ZERO, e zero passa em `isInteger` e na faixa: um
   // corpo `{"valor": null}` gravaria meta 0 calado. Por isso só número, ou texto que
   // tenha algo dentro — qualquer outra coisa vira NaN de propósito e é recusada.
-  const numero =
-    typeof valor === 'number'
-      ? valor
-      : typeof valor === 'string' && valor.trim() !== ''
-        ? Number(valor.trim().replace(',', '.'))
-        : Number.NaN;
+  const numero = extraiNumeroDaMeta(valor);
   if (!Number.isFinite(numero)) {
     throw new ErroDeMeta(400, 'Informe um valor numérico válido para a meta.');
   }
@@ -197,15 +201,15 @@ export function validaMetaMensal(
 
 export function lojaDeMetasMaria(pool: mysql.Pool): LojaDeMetas {
   const leTudo = async (
-    c: mysql.PoolConnection | mysql.Pool,
+    conexao: mysql.PoolConnection | mysql.Pool,
     mesRef: string,
   ): Promise<MetaDeNegocio[]> => {
-    const [r] = await c.query(
+    const [resultado] = await conexao.query(
       'SELECT goal_id, month, goal_value, updated_at, updated_by ' +
       'FROM business_goals_monthly ORDER BY month DESC',
     );
     const porId = new Map<string, MetaMensalSalva[]>();
-    for (const linha of r as Record<string, unknown>[]) {
+    for (const linha of resultado as Record<string, unknown>[]) {
       const id = String(linha.goal_id);
       const lista = porId.get(id) ?? [];
       lista.push({
@@ -218,16 +222,16 @@ export function lojaDeMetasMaria(pool: mysql.Pool): LojaDeMetas {
     }
     // A lista é a das metas CONHECIDAS, não a do banco: uma linha órfã no banco não
     // aparece na tela, e um mês sem linha fica `null` — nunca herda a meta de outro mês.
-    return METAS_CONHECIDAS.map((m) => {
-      const mensal = porId.get(m.id) ?? [];
+    return METAS_CONHECIDAS.map((meta) => {
+      const mensal = porId.get(meta.id) ?? [];
       const doMesRef = mensal.find((item) => item.mes === mesRef);
       return {
-        id: m.id,
-        nome: m.nome,
-        descricao: m.descricao,
-        casas: m.casas,
-        minimo: m.minimo,
-        maximo: m.maximo,
+        id: meta.id,
+        nome: meta.nome,
+        descricao: meta.descricao,
+        casas: meta.casas,
+        minimo: meta.minimo,
+        maximo: meta.maximo,
         valor: doMesRef?.valor ?? null,
         em: doMesRef?.em ?? null,
         por: doMesRef?.por ?? null,
@@ -248,11 +252,11 @@ export function lojaDeMetasMaria(pool: mysql.Pool): LojaDeMetas {
     async leDoMes(id: IdDeMeta, mes: string): Promise<number | null> {
       const mesValido = validaMes(mes);
       try {
-        const [r] = await pool.query(
+        const [resultado] = await pool.query(
           'SELECT goal_value FROM business_goals_monthly WHERE goal_id = ? AND month = ? LIMIT 1',
           [id, mesValido],
         );
-        const linhas = r as { goal_value: number | string }[];
+        const linhas = resultado as { goal_value: number | string }[];
         return linhas.length > 0 ? Number(linhas[0]!.goal_value) : null;
       } catch (err) {
         throw new ErroDeMeta(503, `Não foi possível ler a meta do mês: ${(err as Error).message}`);
@@ -267,30 +271,30 @@ export function lojaDeMetasMaria(pool: mysql.Pool): LojaDeMetas {
       mesReferencia: string = mesDe(),
     ): Promise<MetaDeNegocio[]> {
       const alvo = validaMetaMensal(id, mes, valor);
-      const c = await pool.getConnection().catch((err: Error) => {
+      const conexao = await pool.getConnection().catch((err: Error) => {
         throw new ErroDeMeta(503, `Banco de metas indisponível: ${err.message}`);
       });
       try {
-        await c.beginTransaction();
-        const [r] = await c.query(
+        await conexao.beginTransaction();
+        const [resultado] = await conexao.query(
           'SELECT goal_value FROM business_goals_monthly WHERE goal_id = ? AND month = ? FOR UPDATE',
           [alvo.id, alvo.mes],
         );
-        const linhas = r as { goal_value: number | string }[];
+        const linhas = resultado as { goal_value: number | string }[];
         const antes = linhas.length > 0 ? Number(linhas[0]!.goal_value) : null;
         if (antes === alvo.valor) {
           // Gravar o mesmo valor no mesmo mês não gera ruído na auditoria.
-          await c.rollback();
-          return await leTudo(c, mesReferencia);
+          await conexao.rollback();
+          return await leTudo(conexao, mesReferencia);
         }
-        await c.query(
+        await conexao.query(
           'INSERT INTO business_goals_monthly (goal_id, month, goal_value, updated_by) ' +
           'VALUES (?, ?, ?, ?) ' +
           'ON DUPLICATE KEY UPDATE goal_value = VALUES(goal_value), updated_by = VALUES(updated_by)',
           [alvo.id, alvo.mes, alvo.valor, porQuem],
         );
         // Mesma transação da gravação: ou a meta e a auditoria gravam juntas, ou nenhuma.
-        await c.query(
+        await conexao.query(
           'INSERT INTO audit_logs (actor_email, action, target, before_value, after_value) VALUES (?, ?, ?, ?, ?)',
           [
             porQuem,
@@ -300,14 +304,14 @@ export function lojaDeMetasMaria(pool: mysql.Pool): LojaDeMetas {
             JSON.stringify({ mes: alvo.mes, valor: alvo.valor }),
           ],
         );
-        await c.commit();
-        return await leTudo(c, mesReferencia);
+        await conexao.commit();
+        return await leTudo(conexao, mesReferencia);
       } catch (err) {
-        await c.rollback().catch(() => { });
+        await conexao.rollback().catch(() => { });
         if (err instanceof ErroDeMeta) throw err;
         throw new ErroDeMeta(503, `Não foi possível gravar a meta: ${(err as Error).message}`);
       } finally {
-        c.release();
+        conexao.release();
       }
     },
   };

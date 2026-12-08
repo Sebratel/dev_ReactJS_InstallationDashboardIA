@@ -33,10 +33,10 @@ export function normalizaIdsProtocolo(ids: readonly number[]): number[] {
   for (const id of ids) {
     if (Number.isInteger(id) && id > 0) unicos.add(id);
   }
-  return [...unicos].sort((a, b) => a - b);
+  return [...unicos].sort((primeiro, segundo) => primeiro - segundo);
 }
 
-const REGEX_IN_LITERAL = /\bIN\s*\(\s*((?:'\d+'|\d+)(?:\s*,\s*(?:'\d+'|\d+))*)\s*\)/gi;
+const REGEX_IN_LITERAL = /\bIN\s*\(([\d',\s]+)\)/gi;
 
 /**
  * Substitui cláusulas `IN (...)` que contenham exatamente os 14 IDs gerais padrão pelos
@@ -92,7 +92,9 @@ export async function buscaTiposProtocoloAtivosMaria(
       'SELECT incident_type_id FROM protocol_types WHERE active = 1 ORDER BY incident_type_id ASC',
     );
     const ids = normalizaIdsProtocolo(
-      (rows as { incident_type_id: number | string }[]).map((r) => Number(r.incident_type_id)),
+      (rows as { incident_type_id: number | string }[]).map((linha) =>
+        Number(linha.incident_type_id),
+      ),
     );
     return ids.length > 0 ? ids : null;
   } catch (err) {

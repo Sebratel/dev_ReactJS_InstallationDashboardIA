@@ -60,7 +60,7 @@ export const TIPOS_PROTOCOLO_PADRAO: readonly { readonly id: number; readonly ti
   { id: 1298, title: 'TEC-CORP-TROCA-ENDERECO' },
 ];
 
-export const IDS_PROTOCOLO_PADRAO: readonly number[] = TIPOS_PROTOCOLO_PADRAO.map((t) => t.id);
+export const IDS_PROTOCOLO_PADRAO: readonly number[] = TIPOS_PROTOCOLO_PADRAO.map((tipo) => tipo.id);
 
 export const DDL_DOS_TIPOS_PROTOCOLO = `CREATE TABLE IF NOT EXISTS protocol_types (
   incident_type_id INT          NOT NULL PRIMARY KEY,
@@ -98,14 +98,17 @@ export interface CatalogoTiposVoalle {
   lista(forcar?: boolean): Promise<{ itens: TipoProtocoloVoalle[]; atualizadoEm: string }>;
 }
 
+function extraiInteiroPositivo(id: unknown): number {
+  if (typeof id === 'number') return id;
+  if (typeof id === 'string' && /^\d+$/.test(id.trim())) {
+    return Number.parseInt(id.trim(), 10);
+  }
+  return Number.NaN;
+}
+
 /** Valida o ID numérico positivo do `incident_types` do Voalle. */
 export function validaIdProtocolo(id: unknown): number {
-  const numero =
-    typeof id === 'number'
-      ? id
-      : typeof id === 'string' && /^\d+$/.test(id.trim())
-        ? Number.parseInt(id.trim(), 10)
-        : Number.NaN;
+  const numero = extraiInteiroPositivo(id);
   if (!Number.isInteger(numero) || numero <= 0 || numero > 2_147_483_647) {
     throw new ErroDeTipoProtocolo(400, 'Informe um ID numérico válido de tipo de protocolo do Voalle.');
   }
@@ -135,12 +138,12 @@ export function validaTipoProtocolo(
 }
 
 export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocolo {
-  const leTudo = async (c: mysql.PoolConnection | mysql.Pool): Promise<TipoProtocoloSalvo[]> => {
-    const [r] = await c.query(
+  const leTudo = async (conexao: mysql.PoolConnection | mysql.Pool): Promise<TipoProtocoloSalvo[]> => {
+    const [resultado] = await conexao.query(
       'SELECT incident_type_id, title, active, updated_at, updated_by ' +
       'FROM protocol_types ORDER BY active DESC, title ASC, incident_type_id ASC',
     );
-    return (r as Record<string, unknown>[]).map((linha) => ({
+    return (resultado as Record<string, unknown>[]).map((linha) => ({
       id: Number(linha.incident_type_id),
       title: String(linha.title),
       active: Boolean(Number(linha.active)),
@@ -163,10 +166,12 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
 
     async idsAtivos(): Promise<number[]> {
       try {
-        const [r] = await pool.query(
+        const [resultado] = await pool.query(
           'SELECT incident_type_id FROM protocol_types WHERE active = 1 ORDER BY incident_type_id ASC',
         );
-        return (r as { incident_type_id: number | string }[]).map((x) => Number(x.incident_type_id));
+        return (resultado as { incident_type_id: number | string }[]).map((linha) =>
+          Number(linha.incident_type_id),
+        );
       } catch (err) {
         throw new ErroDeTipoProtocolo(
           503,
@@ -177,26 +182,26 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
 
     async adiciona(id: unknown, title: unknown, porQuem: string): Promise<TipoProtocoloSalvo[]> {
       const alvo = validaTipoProtocolo(id, title);
-      const c = await pool.getConnection().catch((err: Error) => {
+      const conexao = await pool.getConnection().catch((err: Error) => {
         throw new ErroDeTipoProtocolo(503, `Banco de tipos de protocolo indisponível: ${err.message}`);
       });
       try {
-        await c.beginTransaction();
-        const [r] = await c.query(
+        await conexao.beginTransaction();
+        const [resultado] = await conexao.query(
           'SELECT incident_type_id, title, active FROM protocol_types WHERE incident_type_id = ? FOR UPDATE',
           [alvo.id],
         );
-        const existente = (r as { incident_type_id: number; title: string; active: number }[])[0];
+        const existente = (resultado as { incident_type_id: number; title: string; active: number }[])[0];
         if (existente && Boolean(Number(existente.active)) && existente.title === alvo.title) {
-          await c.rollback();
-          return await leTudo(c);
+          await conexao.rollback();
+          return await leTudo(conexao);
         }
-        await c.query(
+        await conexao.query(
           'INSERT INTO protocol_types (incident_type_id, title, active, updated_by) VALUES (?, ?, 1, ?) ' +
           'ON DUPLICATE KEY UPDATE title = VALUES(title), active = 1, updated_by = VALUES(updated_by)',
           [alvo.id, alvo.title, porQuem],
         );
-        await c.query(
+        await conexao.query(
           'INSERT INTO audit_logs (actor_email, action, target, before_value, after_value) VALUES (?, ?, ?, ?, ?)',
           [
             porQuem,
@@ -208,14 +213,14 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
             JSON.stringify({ id: alvo.id, title: alvo.title, active: true }),
           ],
         );
-        await c.commit();
-        return await leTudo(c);
+        await conexao.commit();
+        return await leTudo(conexao);
       } catch (err) {
-        await c.rollback().catch(() => { });
+        await conexao.rollback().catch(() => { });
         if (err instanceof ErroDeTipoProtocolo) throw err;
         throw new ErroDeTipoProtocolo(503, `Não foi possível salvar o tipo de protocolo: ${(err as Error).message}`);
       } finally {
-        c.release();
+        conexao.release();
       }
     },
 
@@ -224,26 +229,26 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
       if (typeof active !== 'boolean') {
         throw new ErroDeTipoProtocolo(400, 'Informe "active" como booleano (true ou false).');
       }
-      const c = await pool.getConnection().catch((err: Error) => {
+      const conexao = await pool.getConnection().catch((err: Error) => {
         throw new ErroDeTipoProtocolo(503, `Banco de tipos de protocolo indisponível: ${err.message}`);
       });
       try {
-        await c.beginTransaction();
-        const [r] = await c.query(
+        await conexao.beginTransaction();
+        const [resultado] = await conexao.query(
           'SELECT incident_type_id, title, active FROM protocol_types WHERE incident_type_id = ? FOR UPDATE',
           [alvoId],
         );
-        const existente = (r as { incident_type_id: number; title: string; active: number }[])[0];
+        const existente = (resultado as { incident_type_id: number; title: string; active: number }[])[0];
         if (!existente) {
           throw new ErroDeTipoProtocolo(404, `Tipo de protocolo #${alvoId} não encontrado na lista.`);
         }
         const eraAtivo = Boolean(Number(existente.active));
         if (eraAtivo === active) {
-          await c.rollback();
-          return await leTudo(c);
+          await conexao.rollback();
+          return await leTudo(conexao);
         }
         if (!active) {
-          const [cnt] = await c.query(
+          const [cnt] = await conexao.query(
             'SELECT COUNT(*) AS ativos FROM protocol_types WHERE active = 1',
           );
           const totalAtivos = Number((cnt as { ativos: number }[])[0]?.ativos ?? 0);
@@ -254,11 +259,11 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
             );
           }
         }
-        await c.query(
+        await conexao.query(
           'UPDATE protocol_types SET active = ?, updated_by = ? WHERE incident_type_id = ?',
           [active ? 1 : 0, porQuem, alvoId],
         );
-        await c.query(
+        await conexao.query(
           'INSERT INTO audit_logs (actor_email, action, target, before_value, after_value) VALUES (?, ?, ?, ?, ?)',
           [
             porQuem,
@@ -268,38 +273,38 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
             JSON.stringify({ id: alvoId, title: existente.title, active }),
           ],
         );
-        await c.commit();
-        return await leTudo(c);
+        await conexao.commit();
+        return await leTudo(conexao);
       } catch (err) {
-        await c.rollback().catch(() => { });
+        await conexao.rollback().catch(() => { });
         if (err instanceof ErroDeTipoProtocolo) throw err;
         throw new ErroDeTipoProtocolo(
           503,
           `Não foi possível atualizar o tipo de protocolo: ${(err as Error).message}`,
         );
       } finally {
-        c.release();
+        conexao.release();
       }
     },
 
     async remove(id: unknown, porQuem: string): Promise<TipoProtocoloSalvo[]> {
       const alvoId = validaIdProtocolo(id);
-      const c = await pool.getConnection().catch((err: Error) => {
+      const conexao = await pool.getConnection().catch((err: Error) => {
         throw new ErroDeTipoProtocolo(503, `Banco de tipos de protocolo indisponível: ${err.message}`);
       });
       try {
-        await c.beginTransaction();
-        const [r] = await c.query(
+        await conexao.beginTransaction();
+        const [resultado] = await conexao.query(
           'SELECT incident_type_id, title, active FROM protocol_types WHERE incident_type_id = ? FOR UPDATE',
           [alvoId],
         );
-        const existente = (r as { incident_type_id: number; title: string; active: number }[])[0];
+        const existente = (resultado as { incident_type_id: number; title: string; active: number }[])[0];
         if (!existente) {
           throw new ErroDeTipoProtocolo(404, `Tipo de protocolo #${alvoId} não encontrado na lista.`);
         }
         const eraAtivo = Boolean(Number(existente.active));
         if (eraAtivo) {
-          const [cnt] = await c.query(
+          const [cnt] = await conexao.query(
             'SELECT COUNT(*) AS ativos FROM protocol_types WHERE active = 1',
           );
           const totalAtivos = Number((cnt as { ativos: number }[])[0]?.ativos ?? 0);
@@ -310,8 +315,8 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
             );
           }
         }
-        await c.query('DELETE FROM protocol_types WHERE incident_type_id = ?', [alvoId]);
-        await c.query(
+        await conexao.query('DELETE FROM protocol_types WHERE incident_type_id = ?', [alvoId]);
+        await conexao.query(
           'INSERT INTO audit_logs (actor_email, action, target, before_value, after_value) VALUES (?, ?, ?, ?, ?)',
           [
             porQuem,
@@ -321,17 +326,17 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
             null,
           ],
         );
-        await c.commit();
-        return await leTudo(c);
+        await conexao.commit();
+        return await leTudo(conexao);
       } catch (err) {
-        await c.rollback().catch(() => { });
+        await conexao.rollback().catch(() => { });
         if (err instanceof ErroDeTipoProtocolo) throw err;
         throw new ErroDeTipoProtocolo(
           503,
           `Não foi possível remover o tipo de protocolo: ${(err as Error).message}`,
         );
       } finally {
-        c.release();
+        conexao.release();
       }
     },
   };
