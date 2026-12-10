@@ -1,28 +1,28 @@
-# MANTIDO POR HUMANOS — não sai do PBIP (registrado em docs/SPEC-DRIVEN.md, 12/11/2026).
+# MANTIDO POR HUMANOS — não sai do PBIP (registrado em docs/SPEC-DRIVEN.md, 12/11/2026;
+# atualizado em 07/12/2026 para competência mensal — pedido do Fabrício Machado).
 #
-# A META DO MÊS deixou de ser a constante `2865` dentro da medida `# META` e passou a ser
-# uma linha do `DB_InstallationDashboard`, editável por um gestor na aba "Metas". O QA
-# achou o painel em 2.865 contra 2.583 no Power BI (D-20): a meta é número de negócio, e
-# número de negócio não mora em código.
+# A META DO MÊS é lida da tabela `DB_InstallationDashboard.business_goals_monthly`, uma
+# linha por competência (`AAAA-MM`), editável por um gestor na aba "Metas" e atualizada
+# pelo refresh do grupo `quente` (15 min). A tabela original `business_goals` permanece
+# intacta no banco.
 #
-# UMA LINHA, UMA COLUNA. Sem relação com nenhuma outra tabela do modelo, de propósito:
-# assim nenhum filtro de página a recorta e `MAX('METAS'[META])` devolve o mesmo valor em
-# qualquer contexto — exatamente o que a constante fazia. Se um dia a meta passar a valer
-# por competência, é aqui e na medida que isso muda.
+# Sem relacionamento físico com `CALENDARIO INSTALADO`: a medida `# META` resolve o mês
+# em tela e faz `LOOKUPVALUE('METAS'[META], 'METAS'[MES], MesChave)`. Se o mês em tela
+# não tiver linha cadastrada, devolve BLANK — nunca herda a meta de outro mês.
 id: metas-instalacao
 name: METAS
 origin: table:METAS
 source_type: odbc
 datasource: dbMaria
-sql: "SELECT bg.goal_value AS `META` FROM DB_InstallationDashboard.business_goals AS bg WHERE bg.goal_id = 'meta_mes'"
+sql: "SELECT bg.month AS `MES`, bg.goal_value AS `META` FROM DB_InstallationDashboard.business_goals_monthly AS bg WHERE bg.goal_id = 'meta_mes' ORDER BY bg.month"
 url: null
 sheet: null
 endpoints: null
 source_tables:
-- db_installationdashboard.business_goals
+- db_installationdashboard.business_goals_monthly
 m_expression: |-
   let
-      Fonte = Odbc.Query("dsn=dbMaria", "SELECT bg.goal_value AS `META` FROM DB_InstallationDashboard.business_goals AS bg WHERE bg.goal_id = 'meta_mes'"),
-      #"Tipo Alterado" = Table.TransformColumnTypes(Fonte,{{"META", Int64.Type}})
+      Fonte = Odbc.Query("dsn=dbMaria", "SELECT bg.month AS `MES`, bg.goal_value AS `META` FROM DB_InstallationDashboard.business_goals_monthly AS bg WHERE bg.goal_id = 'meta_mes' ORDER BY bg.month"),
+      #"Tipo Alterado" = Table.TransformColumnTypes(Fonte,{{"MES", type text}, {"META", Number.Type}})
   in
       #"Tipo Alterado"

@@ -13,6 +13,7 @@ import type { PiscinaWorkers } from './piscina-workers.ts';
 import type { OverlayDeTabela } from './overlay-realtime.ts';
 import type { EstadoDoRedis } from './saude-do-redis.ts';
 import type { LojaDeMetas } from './loja-metas-maria.ts';
+import type { CatalogoTiposVoalle, LojaDeTiposProtocolo } from './loja-tipos-protocolo-maria.ts';
 import type { FonteDeInsights } from './insights/fonte.ts';
 import type { LojaDeIa } from './ia/loja-ia.ts';
 import type { UsoDasTelas } from './uso-das-telas.ts';
@@ -80,6 +81,21 @@ export interface ServidorOptions {
    * a tela diz que nao da para editar agora, e NUNCA finge ter gravado.
    */
   metas?: LojaDeMetas;
+  /**
+   * Tipos de protocolo do Voalle configurados em Configurações -> Tipos de protocolo
+   * (`loja-tipos-protocolo-maria.ts`). Ausente faz `/api/admin/tipos-protocolo` responder 503.
+   */
+  tiposProtocolo?: LojaDeTiposProtocolo;
+  /**
+   * Catálogo somente leitura de `incident_types` no Voalle, para o combobox pesquisável
+   * em Configurações -> Tipos de protocolo.
+   */
+  catalogoTiposVoalle?: CatalogoTiposVoalle;
+  /**
+   * Segredo opcional (`PROTOCOL_TYPES_TOKEN`) para scripts externos consultarem
+   * `GET /api/tipos-protocolo/ativos` via `Authorization: Bearer <token>` sem cookie de sessão.
+   */
+  tokenTiposProtocolo?: string;
   /**
    * As abas "Operação ao vivo" e "Previsões" (`insights/fonte.ts`), lidas do Voalle direto.
    * Ausente (sem credencial do Voalle) faz `/api/insights/*` responder 503.

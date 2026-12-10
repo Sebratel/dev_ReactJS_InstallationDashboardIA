@@ -135,3 +135,28 @@ test('sem coluna com origem, a linha não é clicável', () => {
   render(<Tabela pagina="p" visual={visual(dados)} filtros={[]} aoFiltrar={vi.fn()} />);
   expect(screen.getByText('P1').closest('tr')!.className).not.toContain('linha-clicavel');
 });
+
+test('tabela com coluna FAIXAS aplica classe na linha e selo colorido na célula da faixa', () => {
+  const premiacao: DadosDeTabela = {
+    colunas: [
+      { nome: 'INSTALADOR', tipo: 'string', chave: true, tabela: null, coluna: null },
+      { nome: 'QTD.', tipo: 'number', chave: false, tabela: null, coluna: null },
+      { nome: 'FAIXAS', tipo: 'string', chave: false, tabela: null, coluna: null },
+    ],
+    linhas: [
+      ['Instalador A', 150, 'FAIXA 6'],
+      ['Instalador B', 20, null],
+    ],
+    linhasTotais: 2,
+    de: 0,
+    filtros: [],
+  };
+  render(<Tabela pagina="premiacao-instalacao" visual={visual(premiacao)} filtros={[]} />);
+  const selo6 = screen.getByText('FAIXA 6');
+  expect(selo6.className).toContain('selo-faixa-6');
+  expect(selo6.closest('tr')!.className).toContain('linha-faixa-6');
+
+  const seloSem = screen.getByText('Sem faixa');
+  expect(seloSem.className).toContain('selo-faixa-sem');
+  expect(seloSem.closest('tr')!.className).toContain('linha-faixa-sem');
+});

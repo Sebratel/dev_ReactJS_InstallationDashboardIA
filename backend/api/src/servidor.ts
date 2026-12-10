@@ -27,7 +27,8 @@
 // o corpo de `/api/saude`.
 
 import crypto from 'node:crypto';
-import { ErroDeMeta } from './loja-metas-maria.ts';
+import { ErroDeMeta, mesDe } from './loja-metas-maria.ts';
+import { ErroDeTipoProtocolo } from './loja-tipos-protocolo-maria.ts';
 import { criaLojaDeIaArquivo, ErroDeIa, type LojaDeIa } from './ia/loja-ia.ts';
 import { VISUAIS_IA, ehVisualComIa, infoDoVisualIa } from './ia/visuais-ia.ts';
 import { CacheInsightsIa, gerarInsightsDoVisual } from './ia/insights.ts';
@@ -77,7 +78,7 @@ import { ErroDeAcesso, type Mudanca } from './permissoes.ts';
 import { SEM_GRAVACAO, type TipoDeEvento } from './eventos-seguranca.ts';
 import { verificaIdToken, type VerificadorDeToken } from './auth-google.ts';
 import { verificaIdTokenFirebase, type BuscaCertificados } from './auth-firebase.ts';
-import { calculaPagina, segmentacaoDe, visualIndisponivel, LINHAS_MAXIMO, LINHAS_MAXIMO_EXPORT, LINHAS_PADRAO, TERMO_MAXIMO, type Janela, type PaginaCalculada, type VisualCalculado } from './calcula.ts';
+import { calculaPagina, colunasQueRecortam, segmentacaoDe, visualIndisponivel, LINHAS_MAXIMO, LINHAS_MAXIMO_EXPORT, LINHAS_PADRAO, TERMO_MAXIMO, type Janela, type PaginaCalculada, type VisualCalculado } from './calcula.ts';
 import { idDaPaginaAoVivo, idDosForaDoAoVivo, idDosSeletores, type PeriodoAoVivo } from '../../packages/ao-vivo/src/periodo.ts';
 import { calculaNoDiretorio, juntaPaginas } from './pagina-ao-vivo.ts';
 import { carregaLayout } from '../../tools/layout/src/valida.ts';
@@ -279,6 +280,9 @@ export class Servidor {
       | 'avisoDasPaginas'
       | 'usoDasTelas'
       | 'metas'
+      | 'tiposProtocolo'
+      | 'catalogoTiposVoalle'
+      | 'tokenTiposProtocolo'
       | 'insights'
       | 'ia'
       | 'sombraAoVivo'
@@ -296,6 +300,9 @@ export class Servidor {
       | 'modoDosFiltros'
       | 'usoDasTelas'
       | 'metas'
+      | 'tiposProtocolo'
+      | 'catalogoTiposVoalle'
+      | 'tokenTiposProtocolo'
       | 'insights'
       | 'ia'
       | 'sombraAoVivo'
@@ -899,6 +906,9 @@ export class Servidor {
     // CSRF estrita da gestao de acesso — a unica cliente legitima e a tela.
     const ehGestaoDeMetas = rota === '/api/admin/metas' || rota.startsWith('/api/admin/metas/');
     const ehGestaoDeIa = rota === '/api/admin/ia' || rota.startsWith('/api/admin/ia/');
+    const ehGestaoDeTiposProtocolo =
+      rota === '/api/admin/tipos-protocolo' || rota.startsWith('/api/admin/tipos-protocolo/');
+    const ehTiposProtocoloAtivos = rota === '/api/tipos-protocolo/ativos';
     const ehInsightsVisual = /^\/api\/dashboards\/[^/]+\/insights\/[^/]+$/.test(rota);
     const ehRegistroDeUso = rota === '/api/uso/abertura';
     const ehPedidoDeRefresh = rota === '/api/refresh';
@@ -907,7 +917,7 @@ export class Servidor {
       responde(res, 405, { erro: 'Esta rota aceita somente POST.' });
       return;
     }
-    if ((ehGestaoDeAcesso || ehGestaoDeSessao || ehGestaoDeMetas || ehGestaoDeIa || ehInsightsVisual || ehRegistroDeUso || ehPedidoDeRefresh) && req.method === 'POST') {
+    if ((ehGestaoDeAcesso || ehGestaoDeSessao || ehGestaoDeMetas || ehGestaoDeIa || ehGestaoDeTiposProtocolo || ehInsightsVisual || ehRegistroDeUso || ehPedidoDeRefresh) && req.method === 'POST') {
       const temOrigem = typeof req.headers.origin === 'string' || typeof req.headers.referer === 'string';
       if (!temOrigem || !this.origemPermitida(req)) {
         this.registraEventoSeg(req, 403, 'csrf-gestao-de-acesso');
@@ -921,6 +931,7 @@ export class Servidor {
           `— as únicas exceções são POST /auth/google, /auth/firebase, /auth/interno, /auth/logout` +
           `, /api/admin/acessos/* (gestão de acessos, só admin/dev), /api/admin/sessoes/* (só admin)` +
           `, /api/admin/metas (a meta de negócio, só quem tem a aba "Metas")` +
+          `, /api/admin/tipos-protocolo/* (só admin)` +
           ` e /api/uso/abertura (a própria pessoa registra a aba aberta).`,
       });
       return;
@@ -1002,6 +1013,9 @@ export class Servidor {
           return;
         }
       }
+      if (ehTiposProtocoloAtivos && this.tokenTiposProtocoloValido(req)) {
+        return await this.tiposProtocoloAtivos(res);
+      }
       if (!quem) {
         this.registraEventoSeg(req, 401, 'sessao-ausente-ou-invalida');
         responde(res, 401, { erro: 'Sessão inválida ou ausente. Faça login em /auth/firebase ou /auth/google.' });
@@ -1024,6 +1038,8 @@ export class Servidor {
       if (ehGestaoDeSessao) return this.gestaoDeSessao(req, res, rota, quem);
       if (ehGestaoDeMetas) return this.gestaoDeMetas(req, res, rota, quem);
       if (ehGestaoDeIa) return this.gestaoDeIa(req, res, rota, quem);
+      if (ehGestaoDeTiposProtocolo) return await this.gestaoDeTiposProtocolo(req, res, rota, url, quem);
+      if (ehTiposProtocoloAtivos) return await this.tiposProtocoloAtivos(res);
       if (rota === '/api/insights' || rota.startsWith('/api/insights/')) return await this.insightsDaInstalacao(req, res, rota, quem);
       if (rota === '/api/dashboards') return this.lista(res, quem);
       if (rota === '/api/eventos') return this.eventos(req, res, quem);
@@ -1574,9 +1590,15 @@ export class Servidor {
       return;
     }
 
+    const mesAtual = mesDe(this.opts.agora());
+
     if (req.method !== 'POST') {
       try {
-        responde(res, 200, { eu: { usuario: quem.usuario }, metas: await loja.le() });
+        responde(res, 200, {
+          eu: { usuario: quem.usuario },
+          mesAtual,
+          metas: await loja.le(mesAtual),
+        });
       } catch (err) {
         if (!(err instanceof ErroDeMeta)) throw err;
         responde(res, err.status, { erro: err.message, publico: true });
@@ -1594,10 +1616,10 @@ export class Servidor {
       return;
     }
     try {
-      const metas = await loja.grava(corpo.id, corpo.valor, quem.usuario);
+      const metas = await loja.grava(corpo.id, corpo.mes, corpo.valor, quem.usuario, mesAtual);
       // A meta entra no painel pelo refresh (grupo `quente`, 15 min): a tela diz isso em
       // vez de deixar o gestor achar que o KPI mudou no mesmo segundo.
-      responde(res, 200, { eu: { usuario: quem.usuario }, metas });
+      responde(res, 200, { eu: { usuario: quem.usuario }, mesAtual, metas });
     } catch (err) {
       if (!(err instanceof ErroDeMeta)) throw err;
       responde(res, err.status, { erro: err.message, publico: true });
@@ -1681,6 +1703,193 @@ export class Servidor {
       }
       throw err;
     }
+  }
+
+  /** Verifica se o header `Authorization: Bearer ...` ou `X-Protocol-Types-Token` casa com o segredo configurado. */
+  private tokenTiposProtocoloValido(req: http.IncomingMessage): boolean {
+    const esperado = this.opts.tokenTiposProtocolo?.trim();
+    if (!esperado) return false;
+    const auth = req.headers.authorization;
+    const bearer =
+      typeof auth === 'string' && auth.toLowerCase().startsWith('bearer ')
+        ? auth.slice(7).trim()
+        : '';
+    const cabecalho = typeof req.headers['x-protocol-types-token'] === 'string'
+      ? req.headers['x-protocol-types-token'].trim()
+      : '';
+    const recebido = bearer || cabecalho;
+    return recebido.length > 0 && tokensIguais(recebido, esperado);
+  }
+
+  private respondeErroDeTipoProtocolo(res: http.ServerResponse, err: unknown): void {
+    if (err instanceof ErroDeTipoProtocolo) {
+      responde(res, err.status, { erro: err.message, publico: true });
+      return;
+    }
+    throw err;
+  }
+
+  private respondeListaTiposProtocolo(
+    res: http.ServerResponse,
+    usuario: string,
+    itens: readonly { id: number; title: string; active: boolean; em: string; por: string }[],
+  ): void {
+    const idsAtivos = itens
+      .filter((item) => item.active)
+      .map((item) => item.id)
+      .sort((primeiro, segundo) => primeiro - segundo);
+    res.setHeader('Cache-Control', 'no-store');
+    responde(res, 200, {
+      eu: { usuario },
+      tabela: 'DB_InstallationDashboard.protocol_types',
+      itens,
+      idsAtivos,
+    });
+  }
+
+  /**
+   * `GET /api/tipos-protocolo/ativos` — endpoint de integração para scripts externos
+   * (e leitores autenticados) consultarem os IDs ativos configurados em
+   * `DB_InstallationDashboard.protocol_types`.
+   */
+  private async tiposProtocoloAtivos(res: http.ServerResponse): Promise<void> {
+    const loja = this.opts.tiposProtocolo;
+    if (!loja) {
+      responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
+      return;
+    }
+    try {
+      const todos = await loja.le();
+      const ativos = todos
+        .filter((item) => item.active)
+        .sort((primeiro, segundo) => primeiro.id - segundo.id);
+      res.setHeader('Cache-Control', 'no-store');
+      responde(res, 200, {
+        tabela: 'DB_InstallationDashboard.protocol_types',
+        ids: ativos.map((item) => item.id),
+        itens: ativos.map((item) => ({ id: item.id, title: item.title })),
+      });
+    } catch (err) {
+      this.respondeErroDeTipoProtocolo(res, err);
+    }
+  }
+
+  private async catalogoVoalleTipos(res: http.ServerResponse, url: URL): Promise<void> {
+    const catalogo = this.opts.catalogoTiposVoalle;
+    if (!catalogo) {
+      responde(res, 503, {
+        erro: 'Catálogo do Voalle indisponível neste ambiente (credenciais VOALLE_* ausentes).',
+        publico: true,
+      });
+      return;
+    }
+    try {
+      const resultado = await catalogo.lista(url.searchParams.get('atualizar') === '1');
+      res.setHeader('Cache-Control', 'no-store');
+      responde(res, 200, resultado);
+    } catch (err) {
+      this.respondeErroDeTipoProtocolo(res, err);
+    }
+  }
+
+  private async gestaoDeTiposProtocoloGet(
+    res: http.ServerResponse,
+    sub: string,
+    url: URL,
+    quem: Identidade,
+  ): Promise<void> {
+    if (sub === '/voalle') {
+      await this.catalogoVoalleTipos(res, url);
+      return;
+    }
+    if (sub !== '') {
+      responde(res, 404, { erro: `'${sub}' não aceita GET em /api/admin/tipos-protocolo.` });
+      return;
+    }
+    const loja = this.opts.tiposProtocolo;
+    if (!loja) {
+      responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
+      return;
+    }
+    try {
+      this.respondeListaTiposProtocolo(res, quem.usuario, await loja.le());
+    } catch (err) {
+      this.respondeErroDeTipoProtocolo(res, err);
+    }
+  }
+
+  private async gestaoDeTiposProtocoloPost(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    sub: string,
+    quem: Identidade,
+  ): Promise<void> {
+    const loja = this.opts.tiposProtocolo;
+    if (!loja) {
+      responde(res, 503, { erro: 'Banco de tipos de protocolo não configurado neste ambiente.', publico: true });
+      return;
+    }
+    let corpo: Record<string, unknown>;
+    try {
+      const objeto = parseJsonSeguro(await leCorpo(req));
+      if (!objeto || typeof objeto !== 'object' || Array.isArray(objeto)) {
+        throw new Error('corpo não é objeto');
+      }
+      corpo = objeto as Record<string, unknown>;
+    } catch {
+      responde(res, 400, { erro: 'Corpo inválido: esperado um objeto JSON.' });
+      return;
+    }
+
+    try {
+      let itens;
+      if (sub === '') {
+        itens = await loja.adiciona(corpo.id, corpo.title, quem.usuario);
+      } else if (sub === '/ativo') {
+        itens = await loja.alternaAtivo(corpo.id, corpo.active, quem.usuario);
+      } else if (sub === '/remover') {
+        itens = await loja.remove(corpo.id, quem.usuario);
+      } else {
+        responde(res, 404, {
+          erro: `'${sub}' não existe em /api/admin/tipos-protocolo. Sub-rotas: /ativo, /remover.`,
+        });
+        return;
+      }
+      this.respondeListaTiposProtocolo(res, quem.usuario, itens);
+    } catch (err) {
+      this.respondeErroDeTipoProtocolo(res, err);
+    }
+  }
+
+  /**
+   * `/api/admin/tipos-protocolo` — gestão dos tipos de protocolo do Voalle habilitados no
+   * dashboard e para scripts externos (`loja-tipos-protocolo-maria.ts`).
+   * Restrita a administradores (`papelDe(quem) === 'admin'`).
+   *
+   *   GET          → lista todos os tipos configurados em `DB_InstallationDashboard.protocol_types`
+   *   GET  /voalle → catálogo completo de `incident_types` no Voalle (`?atualizar=1` ignora cache)
+   *   POST         → adiciona/reativa `{ id, title }`
+   *   POST /ativo  → ativa/desativa `{ id, active }`
+   *   POST /remover→ remove `{ id }`
+   */
+  private async gestaoDeTiposProtocolo(
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
+    rota: string,
+    url: URL,
+    quem: Identidade,
+  ): Promise<void> {
+    if (this.opts.acesso.papelDe(quem) !== 'admin') {
+      this.registraEventoSeg(req, 403, 'tipos-protocolo-sem-admin', quem.usuario);
+      responde(res, 403, { erro: 'Só administrador gerencia os tipos de protocolo.' });
+      return;
+    }
+    const sub = rota.slice('/api/admin/tipos-protocolo'.length);
+    if (req.method !== 'POST') {
+      await this.gestaoDeTiposProtocoloGet(res, sub, url, quem);
+      return;
+    }
+    await this.gestaoDeTiposProtocoloPost(req, res, sub, quem);
   }
 
   /**
@@ -2163,6 +2372,14 @@ export class Servidor {
         id: d.id,
         nome: d.name,
         visuais: (d.visuals ?? []).length,
+        // As colunas que esta página sabe recortar — o que a tela precisa para LEVAR o
+        // filtro de uma aba para a outra (pedido da operação, 01/12/2026, item 15) sem
+        // mandar filtro que a página de destino não oferece.
+        //
+        // Sai da spec, que já está em memória: nenhuma leitura de disco, nenhum cálculo.
+        // Hierarquia de data e segmentação que não filtra ficam de fora, porque filtro
+        // levado tem de ser filtro que a pessoa consegue ver e desfazer no destino.
+        colunas: colunasQueRecortam(d),
         // Uma página que não tem snapshot não vai carregar; dizer isso na lista
         // poupa um erro por clique.
         pronta: this.queriesDe(d).every((q) => emDisco.has(q)),

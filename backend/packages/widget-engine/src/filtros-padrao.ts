@@ -133,21 +133,39 @@ function mesCorrente(hoje: Date): { ano: number; mes: string } {
 }
 
 /**
+ * Filtros categóricos iniciais (removíveis na barra pelo usuário).
+ *
+ * 08/12/2026 — pedido da Liathiele (#4), aprovado pelo Erick: `visao-geral` passa a
+ * abrir filtrada em instalações concluídas (`Instalado`), mantendo o controle na barra
+ * para quem quiser remover o filtro ou consultar `Não Instalado` / Todos.
+ */
+const EXTRAS_POR_PAGINA: Record<string, readonly FiltroDeTela[]> = {
+  'visao-geral': [
+    { tabela: 'PROTOCOLOS GERAL', coluna: 'STATUS PROTOCOLO', valores: ['Instalado'] },
+  ],
+};
+
+/**
  * Os filtros com que uma página deve abrir, replicando o default do relatório.
  */
 export function filtrosPadrao(pagina: string | null, hoje: Date = new Date()): FiltroDeTela[] {
   if (!pagina) return [];
+  const extras = (EXTRAS_POR_PAGINA[pagina] ?? []).map((f) => ({ ...f, valores: [...f.valores] }));
   const cfg = POR_PAGINA[pagina];
-  if (!cfg || cfg.escopo === 'nenhum') return [];
+  if (!cfg || cfg.escopo === 'nenhum') return extras;
 
   if (cfg.escopo === 'ano') {
-    return [{ tabela: cfg.tabela, coluna: cfg.coluna, nivel: 'Ano', valores: [hoje.getFullYear()] }];
+    return [
+      { tabela: cfg.tabela, coluna: cfg.coluna, nivel: 'Ano', valores: [hoje.getFullYear()] },
+      ...extras,
+    ];
   }
 
   const { ano, mes } = cfg.escopo === 'mes-corrente' ? mesCorrente(hoje) : ultimoMesFechado(hoje);
   return [
     { tabela: cfg.tabela, coluna: cfg.coluna, nivel: 'Ano', valores: [ano] },
     { tabela: cfg.tabela, coluna: cfg.coluna, nivel: 'Mês', valores: [mes] },
+    ...extras,
   ];
 }
 
@@ -179,7 +197,14 @@ export function filtrosRecentes(
 ): FiltroDeTela[][] {
   if (!pagina) return [];
   const cfg = POR_PAGINA[pagina];
-  if (!cfg) return [];
+  if (!cfg) {
+    const padrao = filtrosPadrao(pagina, hoje);
+    return padrao.length > 0 ? [padrao] : [];
+  }
+  if (cfg.escopo === 'nenhum') {
+    const padrao = filtrosPadrao(pagina, hoje);
+    return padrao.length > 0 ? [padrao] : [];
+  }
 
   // Página de escopo ANUAL adianta menos: um ano a mais custa um recorte inteiro
   // (medido: `instalacao-reincidente` leva ~30 s a frio) e entrega um período que

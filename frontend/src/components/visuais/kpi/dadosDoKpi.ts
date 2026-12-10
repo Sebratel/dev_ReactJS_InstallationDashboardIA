@@ -78,17 +78,30 @@ export function comoPercentual(valor: unknown, dados: DadosDeKpi): string {
     : percentualDeRazao(valor);
 }
 
+/** Texto exibido quando a medida `# META` não tem registro para o mês em tela. */
+export const TEXTO_SEM_META = 'Sem meta cadastrada';
+
+/** Verifica se o KPI representa a medida de meta mensal (`# META`). */
+export function ehKpiDeMeta(dados: DadosDeKpi | undefined): boolean {
+  return dados?.origem?.measure === '# META';
+}
+
 /** O que o cartão mostra em destaque: o valor formatado, e se ele veio vazio. */
 export function textoDoValorPrincipal(
   dados: DadosDeKpi,
   percentual: boolean,
-): { texto: string; vazio: boolean } {
+): { texto: string; vazio: boolean; textual?: boolean } {
   // `casas` sem `percentual` são as do número comum; com ele, quem escreve é
   // `comoPercentual`.
   const formatado = formata(dados.valor, dados.tipoDoValor ?? null, {
     casas: dados.percentual ? null : (dados.casas ?? null),
   });
-  if (formatado.vazio) return { texto: '—', vazio: true };
+  if (formatado.vazio) {
+    if (ehKpiDeMeta(dados)) {
+      return { texto: TEXTO_SEM_META, vazio: true, textual: true };
+    }
+    return { texto: '—', vazio: true };
+  }
   return {
     texto: percentual ? comoPercentual(dados.valor, dados) : formatado.texto,
     vazio: false,

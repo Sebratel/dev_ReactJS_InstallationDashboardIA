@@ -43,7 +43,7 @@ const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'o
 export const mesNome = (aaaamm: string | undefined): string =>
   aaaamm ? `${MESES[Number(aaaamm.slice(5, 7)) - 1] ?? ''}/${aaaamm.slice(2, 4)}` : '';
 
-/** Rampa única do dourado claro ao bordô: faixa maior = cor mais escura. */
+/** Cores oficiais das faixas da premiação (padrão do BI anterior, tokens em estilo.css). */
 export const FAIXA_COR: Record<Desfecho, string> = {
   sem: 'var(--ins-f-sem)',
   F1: 'var(--ins-f1)',
@@ -54,15 +54,15 @@ export const FAIXA_COR: Record<Desfecho, string> = {
   F6: 'var(--ins-f6)',
   OUTROS: 'var(--pbi-critico)',
 };
-/** Letra sobre cada faixa: escura nas claras, a de sobre-primária nas escuras. */
+/** Letra sobre cada faixa: escura nas claras/médias (sem/F1–F5), branca nas escuras (F6/OUTROS). */
 export const FAIXA_TEXTO: Record<Desfecho, string> = {
   sem: 'var(--ins-tinta-fixa)',
   F1: 'var(--ins-tinta-fixa)',
   F2: 'var(--ins-tinta-fixa)',
   F3: 'var(--ins-tinta-fixa)',
-  F4: 'var(--pbi-sobre-primary)',
-  F5: 'var(--pbi-sobre-primary)',
-  F6: 'var(--pbi-sobre-primary)',
+  F4: 'var(--ins-tinta-fixa)',
+  F5: 'var(--ins-tinta-fixa)',
+  F6: 'var(--ins-tinta-escuro)',
   OUTROS: 'var(--pbi-sobre-primary)',
 };
 export const FAIXA_NOME: Record<Desfecho, string> = {
@@ -77,20 +77,48 @@ export const FAIXA_NOME: Record<Desfecho, string> = {
 };
 export const ORDEM_FAIXAS = ['sem', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6'] as const;
 
+/**
+ * O NOME que a operação usa, por situação.
+ *
+ * O rótulo é só exibição: quem decide é a CHAVE (`execucao`, `aCaminho`…), que vem do
+ * cálculo e não muda. Por isso renomear aqui é seguro — nenhum filtro, agrupamento ou
+ * medida lê este texto.
+ *
+ * Os nomes são os da Liathiele (planilha da operação, 01/12/2026, item 8 — "Agenda De
+ * Hoje Por Base"): «Padronizar as legendas de status para: Produtiva, Improdutiva, Em
+ * atendimento, Em Deslocamento e Sem Ação». São as palavras que a operação usa, e as
+ * cinco caem uma a uma sobre as cinco categorias que já existiam — ver `CATEGORIAS`.
+ */
 export const SITUACAO: Record<Situacao, { rotulo: string; cor: string }> = {
-  execucao: { rotulo: 'Em execução', cor: 'var(--pbi-green)' },
-  aCaminho: { rotulo: 'A caminho', cor: 'var(--ins-ouro-escuro)' },
+  execucao: { rotulo: 'Em atendimento', cor: 'var(--pbi-green)' },
+  aCaminho: { rotulo: 'Em deslocamento', cor: 'var(--ins-ouro-escuro)' },
   aguardando: { rotulo: 'Aguardando próximo', cor: 'var(--pbi-muted)' },
   agendaConcluida: { rotulo: 'Agenda concluída', cor: 'var(--ins-concluido)' },
   semAgenda: { rotulo: 'Sem agenda hoje', cor: 'var(--pbi-neutro)' },
 };
 
+/**
+ * As cinco categorias de atendimento, com o nome que a operação usa (item 8).
+ *
+ * **O mapeamento não foi suposto, foi lido em `backend/api/src/insights/operacao.ts`**,
+ * onde `categoriaDoAtendimento` decide cada uma. A dúvida real era se "Concluído" queria
+ * dizer "deu certo" ou só "acabou"; a resposta está em `STATUS_SEM_SUCESSO`, a regex que
+ * manda para `semSucesso` e cujo primeiro termo é literalmente `improdutivo`. Logo:
+ *
+ *   concluido   estado 6, ou "A Faturar/Fechado/Encerrado"   → **Produtiva**
+ *   execucao    estado 5 "em execução" ou 7 "chegou"         → **Em atendimento**
+ *   aCaminho    estado 4                                     → **Em deslocamento**
+ *   aguardando  nenhum dos acima; nem começou                → **Sem Ação**
+ *   semSucesso  estado 8, ou improdutivo/pendência/desist…   → **Improdutiva**
+ *
+ * Trocar o texto não mexe em nada: a chave é que classifica, agrupa e colore.
+ */
 export const CATEGORIAS: readonly { k: Categoria; rotulo: string; cor: string }[] = [
-  { k: 'concluido', rotulo: 'Concluído', cor: 'var(--ins-concluido)' },
-  { k: 'execucao', rotulo: 'Em execução', cor: SITUACAO.execucao.cor },
-  { k: 'aCaminho', rotulo: 'A caminho', cor: SITUACAO.aCaminho.cor },
-  { k: 'aguardando', rotulo: 'Aguardando', cor: SITUACAO.aguardando.cor },
-  { k: 'semSucesso', rotulo: 'Sem sucesso', cor: 'var(--pbi-critico)' },
+  { k: 'concluido', rotulo: 'Produtiva', cor: 'var(--ins-concluido)' },
+  { k: 'execucao', rotulo: SITUACAO.execucao.rotulo, cor: SITUACAO.execucao.cor },
+  { k: 'aCaminho', rotulo: SITUACAO.aCaminho.rotulo, cor: SITUACAO.aCaminho.cor },
+  { k: 'aguardando', rotulo: 'Sem Ação', cor: SITUACAO.aguardando.cor },
+  { k: 'semSucesso', rotulo: 'Improdutiva', cor: 'var(--pbi-critico)' },
 ];
 
 /** Os papéis de cor dos gráficos, todos tokens. */

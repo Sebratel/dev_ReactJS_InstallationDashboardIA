@@ -1,13 +1,19 @@
 # MANTIDO POR HUMANOS — ver backend/specs/_catalog/queries/metas-instalacao.spec.yaml e
-# docs/SPEC-DRIVEN.md (12/11/2026).
+# docs/SPEC-DRIVEN.md (12/11/2026; mensal desde 07/12/2026).
 spec: table
 id: metas-instalacao
 name: METAS
 query_ref: metas-instalacao
 table_dax: null
 columns:
+- name: MES
+  type: string
+  format: null
+  source_column: MES
+  calculated: false
+  dax: null
 - name: META
-  type: int64
+  type: double
   format: "0"
   source_column: META
   calculated: false

@@ -1,0 +1,163 @@
+# MANTIDO POR HUMANOS — visuais que NÃO existem no Power BI.
+#
+# `loadDashboards` (backend/packages/widget-engine/src/spec.ts) soma estes visuais à
+# página `relatorio-do-mes` com `origem: nativo`. As medidas já existem no catálogo
+# (backend/specs/_catalog/measures/protocolos-geral.measures.yaml) — aqui não nasce
+# cálculo novo, só um card para um número que a página já computava escondido.
+#
+# **Pedido da Juliana, 01/12/2026:** "Ausência do total agendado para cálculo do
+# Backlog. Hoje busco a informação dentro do gráfico Backlog que fica localizado
+# abaixo, sinto falta dessa informação no cabeçalho juntamente com o restante dos
+# dados."
+#
+# Ela está certa, e a conta mostra por quê. O cabeçalho exibe o RESULTADO
+# (`# BACKLOG`, em dias) e o DENOMINADOR (`# MEDIA INSTALADO BACKLOG`), mas não o
+# numerador — e `# BACKLOG` é literalmente
+#
+#     ROUND([# TOTAL BACKLOG AGENDADO] / [# MEDIA INSTALADO BACKLOG], 1) & " Dias"
+#
+# Quem quisesse conferir a divisão tinha de ir caçar o numerador em outro visual.
+pagina: relatorio-do-mes
+visuals:
+- id: mes-total-backlog-agendado
+  type: card
+  entities_used:
+  - PROTOCOLOS GERAL
+  fields:
+  - role: Values
+    kind: measure
+    entity: PROTOCOLOS GERAL
+    property: "# TOTAL BACKLOG AGENDADO"
+    name: TOTAL AGENDADO
+    active: null
+  # O MESMO filtro do card `# BACKLOG` (dcc3106272278ce25a49), copiado byte a byte de
+  # propósito: os últimos 7 dias até ontem. O card novo tem de mostrar o numerador
+  # EXATO da divisão que o card ao lado exibe — se os dois contextos de filtro
+  # divergirem, o cabeçalho passa a mostrar dois números que não fecham entre si, que
+  # é justamente a confusão que este card existe para acabar.
+  filters:
+  - name: edaf6aecb6571fd43745
+    type: RelativeDate
+    entity: CALENDARIO INSTALADO
+    property: DATA INSTALADO
+    conditions:
+    - op: between_relativo
+      property: DATA INSTALADO
+      lower:
+        anchor_kind: agora
+        anchor: null
+        truncate: day
+        truncate_code: 0
+        offsets:
+        - amount: -7
+          time_unit: day
+          time_unit_code: 0
+        - amount: 1
+          time_unit: day
+          time_unit_code: 0
+        - amount: -1
+          time_unit: day
+          time_unit_code: 0
+      upper:
+        anchor_kind: agora
+        anchor: null
+        truncate: day
+        truncate_code: 0
+        offsets:
+        - amount: -1
+          time_unit: day
+          time_unit_code: 0
+  filters_vazios: 0
+  porque: 'o NUMERADOR do backlog em dias, que o cabeçalho não mostrava. `# BACKLOG` é
+    `# TOTAL BACKLOG AGENDADO / # MEDIA INSTALADO BACKLOG`, e o cabeçalho trazia só o
+    resultado e o denominador — conferir a conta exigia abrir o gráfico BACKLOG lá
+    embaixo. Pedido da Juliana em 01/12/2026. Borda herdada da medida: aos DOMINGOS ela
+    devolve BLANK de propósito (`IF(WEEKDAY(Hoje,2)=7, BLANK(), ...)`), então o card
+    nasce vazio no domingo — igual ao `# BACKLOG` ao lado, que divide por ele.'
+- id: mes-backlog-historico-diario
+  type: clusteredColumnChart
+  title: "HISTÓRICO DE BACKLOG DIÁRIO (ÚLTIMOS 60 DIAS)"
+  entities_used:
+  - BACKLOG AGENDADO FUTURO
+  - "BACKLOG INSTALAÇÃO"
+  - CALENDARIO AGENDAMENTO
+  fields:
+  - role: Category
+    kind: hierarchy_level
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    hierarchy: Hierarquia de datas
+    level: Ano
+    name: Dates Ano
+    active: true
+  - role: Category
+    kind: hierarchy_level
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    hierarchy: Hierarquia de datas
+    level: "Mês"
+    name: "Dates Mês"
+    active: true
+  - role: Category
+    kind: hierarchy_level
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    hierarchy: Hierarquia de datas
+    level: Dia
+    name: Dates Dia
+    active: true
+  - role: Y
+    kind: aggregation
+    entity: "BACKLOG INSTALAÇÃO"
+    property: TOTAL
+    aggregation: sum
+    aggregation_code: 0
+    name: Abertos
+    active: null
+  - role: Y
+    kind: aggregation
+    entity: BACKLOG AGENDADO FUTURO
+    property: data_carga
+    aggregation: count_non_null
+    aggregation_code: 5
+    name: Agendados
+    active: null
+  filters:
+  - name: hist-backlog-60-dias
+    type: RelativeDate
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    conditions:
+    - op: between_relativo
+      property: Data Agendado
+      lower:
+        anchor_kind: agora
+        anchor: null
+        truncate: day
+        truncate_code: 0
+        offsets:
+        - amount: -60
+          time_unit: day
+          time_unit_code: 0
+        - amount: 1
+          time_unit: day
+          time_unit_code: 0
+      upper:
+        anchor_kind: agora
+        anchor: null
+        truncate: day
+        truncate_code: 0
+        offsets: []
+  - name: hist-backlog-sem-domingo
+    type: Categorical
+    entity: CALENDARIO AGENDAMENTO
+    property: DiaDaSemana
+    conditions:
+    - op: not_in
+      values:
+      - domingo
+  filters_vazios: 0
+  porque: 'visão histórica do backlog diário consolidado nos últimos 60 dias (Abertos ×
+    Agendados por dia, excluindo domingos e sem datas futuras vazias), preservando o
+    gráfico BACKLOG original de 7 dias intacto e obedecendo o filtro em chips de Tipo de
+    Solicitação. Pedido #5 (Liathiele), aprovado pelo Erick em 08/12/2026.'

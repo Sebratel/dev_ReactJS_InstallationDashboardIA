@@ -5,7 +5,12 @@
 import type { DadosDeTabela, Valor } from '../../../services/dashboardService.ts';
 import { formata, razaoComoPercentual } from '../../../utils/formato.ts';
 import { larguraDaBarra } from '../../../utils/magnitude.ts';
-import { seloDeStatus } from '../../../utils/tabelaDados.ts';
+import {
+  faixaDePremiacaoDaLinha,
+  indiceDaColunaDeFaixa,
+  seloDeStatus,
+  type ChaveDeFaixaPremiacao,
+} from '../../../utils/tabelaDados.ts';
 import { SetaDeOrdem } from '../../ui/icones.tsx';
 import { BadgeDeStatus } from '../../ui/Selo.tsx';
 
@@ -26,8 +31,13 @@ export function textoDaCelula(
 function ConteudoDaCelula(props: {
   valor: unknown;
   coluna: DadosDeTabela['colunas'][number] | undefined;
+  faixaDaColuna?: ChaveDeFaixaPremiacao | null;
 }) {
   const formatado = textoDaCelula(props.valor, props.coluna);
+  if (props.faixaDaColuna) {
+    const rotulo = formatado.vazio ? 'Sem faixa' : formatado.texto.trim();
+    return <span className={`selo-faixa selo-faixa-${props.faixaDaColuna}`}>{rotulo}</span>;
+  }
   if (formatado.vazio) return <span className="sem">{formatado.texto}</span>;
   const textoLimpo = formatado.texto.trim();
   const selo = seloDeStatus(textoLimpo);
@@ -42,8 +52,10 @@ function classeDaLinha(estado: {
   clicavel: boolean;
   haSelecao: boolean;
   selecionada: boolean;
+  faixa: ChaveDeFaixaPremiacao | null;
 }): string {
   const classes = [];
+  if (estado.faixa) classes.push(`linha-faixa-${estado.faixa}`);
   if (estado.clicavel) classes.push('linha-clicavel');
   if (estado.haSelecao) classes.push(estado.selecionada ? 'linha-selecionada' : 'linha-apagada');
   return classes.join(' ');
@@ -63,6 +75,7 @@ export function CorpoDaTabela(props: {
   estaSelecionada: (linha: readonly Valor[]) => boolean;
 }) {
   const { colunas, escalas, aoClicarLinha } = props;
+  const colFaixa = indiceDaColunaDeFaixa(colunas);
   return (
     <div className="rolagem">
       <table className="dados">
@@ -82,43 +95,51 @@ export function CorpoDaTabela(props: {
           </tr>
         </thead>
         <tbody>
-          {props.linhas.map((linha, posicao) => (
-            <tr
-              key={posicao}
-              className={classeDaLinha({
-                clicavel: aoClicarLinha !== undefined,
-                haSelecao: props.haSelecao,
-                selecionada: props.haSelecao && props.estaSelecionada(linha),
-              })}
-              onClick={aoClicarLinha ? () => aoClicarLinha(linha) : undefined}
-              title={
-                aoClicarLinha ? 'Clique para filtrar a página inteira a este registro' : undefined
-              }
-            >
-              {linha.map((valor, indice) => {
-                const filtro = textoDaCelula(valor, colunas[indice]);
-                const escala = escalas.get(indice);
-                const temBarra = escala !== undefined && typeof valor === 'number';
-                return (
-                  <td
-                    key={indice}
-                    className={`${filtro.numerico ? 'num' : ''}${temBarra ? ' barra-dado' : ''}`}
-                    title={filtro.texto}
-                  >
-                    {temBarra ? (
-                      <i
-                        className="fundo-barra"
-                        style={{ width: `${larguraDaBarra(valor as number, escala!)}%` }}
-                      />
-                    ) : null}
-                    <span>
-                      <ConteudoDaCelula valor={valor} coluna={colunas[indice]} />
-                    </span>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
+          {props.linhas.map((linha, posicao) => {
+            const faixa = faixaDePremiacaoDaLinha(colunas, linha);
+            return (
+              <tr
+                key={posicao}
+                className={classeDaLinha({
+                  clicavel: aoClicarLinha !== undefined,
+                  haSelecao: props.haSelecao,
+                  selecionada: props.haSelecao && props.estaSelecionada(linha),
+                  faixa,
+                })}
+                onClick={aoClicarLinha ? () => aoClicarLinha(linha) : undefined}
+                title={
+                  aoClicarLinha ? 'Clique para filtrar a página inteira a este registro' : undefined
+                }
+              >
+                {linha.map((valor, indice) => {
+                  const filtro = textoDaCelula(valor, colunas[indice]);
+                  const escala = escalas.get(indice);
+                  const temBarra = escala !== undefined && typeof valor === 'number';
+                  return (
+                    <td
+                      key={indice}
+                      className={`${filtro.numerico ? 'num' : ''}${temBarra ? ' barra-dado' : ''}`}
+                      title={filtro.texto}
+                    >
+                      {temBarra ? (
+                        <i
+                          className="fundo-barra"
+                          style={{ width: `${larguraDaBarra(valor as number, escala!)}%` }}
+                        />
+                      ) : null}
+                      <span>
+                        <ConteudoDaCelula
+                          valor={valor}
+                          coluna={colunas[indice]}
+                          faixaDaColuna={indice === colFaixa ? faixa : null}
+                        />
+                      </span>
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

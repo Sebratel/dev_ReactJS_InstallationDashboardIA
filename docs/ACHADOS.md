@@ -17733,3 +17733,336 @@ só, em `operacao/dados.ts`. A régua agora inclui `max-depth: 3` e `max-nested-
 **Estado final: zero.** `npm run lint` passa limpo, com 2.561 testes de backend e 285 de
 frontend verdes. Quem exceder 15 de complexidade cognitiva, aninhar laço ou repetir uma
 regex de backtracking daqui para frente reprova no CI sozinho, sem depender de revisão.
+
+## #275 — a planilha de pedidos da operação: o que já existia, o que era bug nosso e o que é o modelo do Power BI (01/12)
+
+Chegou uma planilha com **15 pedidos** de três pessoas da operação (Cerqueira, Liathiele,
+Juliana) sobre as telas do relatório. O Erick pediu a análise de viabilidade ANTES de
+aplicar. A análise mudou o que era para ser feito. Dos 15: **6 já estavam atendidos** (no todo ou
+em parte), **1 era bug nosso de verdade**, **3 dependem de decisão de negócio**, **3
+dependem de dado que não existe** e **2 dependem de uma pergunta de volta a quem pediu**.
+
+### O bug que era bug: o rodapé do tooltip somava eixos diferentes
+
+Em "AGENDA + CAPACIDADE POR TURNO" o rodapé dizia **Total 366**. Não existe 366: a
+capacidade do dia é **198** (manhã 90 + tarde 108) e os **168** protocolos agendados são o
+**eixo secundário** (papel `Y2` do `lineStackedColumnComboChart`).
+
+O desenho sempre soube separar os dois — `tetoDasAreas` e `decideFaceta`, em
+`graficoForma.ts`, já olham `desenho: 'area' | 'linha'`. O tooltip não sabia, porque
+`SerieParaTooltip` não carregava o papel da série: ele somava tudo que estivesse presente
+na categoria.
+
+`desenho` passou a viajar até o tooltip (opcional, `'area'` quando ausente — quem não tem
+combo não muda). A soma, o "Total" e a participação percentual agora são só das colunas. A
+linha continua na lista, sem percentual ao lado: ela é informação, não é parcela.
+
+Vale para **todo** combo com eixo secundário, não só para aquele visual.
+
+### "Não tem o filtro" × "o filtro é um menu suspenso"
+
+O Cerqueira pediu botões no lugar do menu suspenso em três páginas. A primeira varredura
+das specs procurou `type: slicer` e concluiu que o **Relatório do Mês não tinha filtro de
+tipo nenhum** — o que teria transformado o pedido em "criar um recorte que o original não
+tem", coisa que move número e precisa de decisão.
+
+**Estava errado.** Uma segmentação pode ser `slicer` **ou** `advancedSlicerVisual` — as
+duas estão em `SEGMENTACOES`, em `backend/api/src/calcula.ts`. O Relatório do Mês tem sim:
+`advancedSlicerVisual` sobre a dimensão `PROTOCOLOS[TIPO DE PROTOCOLO]`. Varrer spec por
+um tipo só faz página com filtro parecer página sem filtro.
+
+Com a varredura certa, **toda página citada já tinha o filtro**; nenhuma ganhou recorte
+novo. `COLUNAS_EM_CHIPS` (`segmentacoesDaTela.ts`) passou de um par para quatro, medidos
+nos goldens: `PROTOCOLOS GERAL` 8 distintos, `PROTOCOLOS PRODUTIVIDADE` 11 e
+`REINCIDÊNCIA[protocol_type]` 10 — e `PROTOCOLOS` 8 por DEDUÇÃO, não por medição
+(ela não tem golden; é `DISTINCT` da primeira). Ver #276 — a mesma ordem de grandeza do caso original.
+
+De quebra, a entrada de `PROTOCOLOS` atende o pedido da Liathiele de filtrar o BACKLOG por
+tipo de solicitação: aquela dimensão está ligada às **duas** tabelas do gráfico (`BACKLOG
+INSTALAÇÃO` e `BACKLOG AGENDADO FUTURO`), então recorta as duas séries de uma vez — coisa
+que uma coluna da tabela de fato não faria.
+
+A barra desenha UMA fileira de chips. Nenhuma página tem dois candidatos hoje (medido nas
+14 specs), mas `dropdowns` passou a excluir o escolhido **por id**, e não por "casa a
+lista": sem isso, o dia em que duas caírem na mesma página, a segunda não viraria chip nem
+dropdown — sumiria da tela. Recorte invisível é pior que recorte a mais.
+
+### Dois pedidos, um controle — ERRADO, ver #276
+
+> **Corrigido em #276 (01/12).** A `visao-geral` JÁ tinha o filtro de instalação
+> (`d3f5075f753555c500ed`, um `advancedSlicerVisual` chamado "STATUS INSTALAÇÃO",
+> sobre `PROTOCOLOS GERAL[STATUS PROTOCOLO]`). O slicer nativo descrito abaixo era
+> DUPLICATA e foi removido. Os dois pedidos já estavam atendidos. O texto abaixo
+> fica como registro do erro e da causa dele.
+
+
+A Juliana pediu três filtros de status na Visão Geral; a Liathiele pediu ver só instalação
+concluída. É a **mesma coluna**. A página já segmentava `PROTOCOLOS GERAL[STATUS]` (o
+status sistêmico — o 1º da lista dela, que já existia). Faltava a calculada `STATUS
+PROTOCOLO`, que é só `Instalado` / `Não Instalado`.
+
+Entrou como **slicer, não como padrão da página**, de propósito: a `visao-geral` abre sem
+recorte porque foi assim que o total bateu com o original (94.160 lá, 94.166 aqui,
+conferido ao vivo em 09/09/2026). Abrir filtrada em "concluída" moveria o número da tela
+contra o Power BI e quebraria a paridade. Com o slicer, quem quer a visão de concluídos
+marca em um clique e quem confere paridade continua vendo o total.
+
+O 3º filtro dela ("status do dia") ficou de fora: `Status Protocolo Dia` existe, mas é
+outro grão (protocolo × dia do slot) e dá **Produtivo/Improdutivo/Inconclusivo/Sem Ação**.
+Se o que ela quer é o status SISTÊMICO naquele dia, isso o snapshot não guarda — ele tem o
+estado atual, não a série. Não é recuperável para trás; só acumulável para frente.
+
+### O numerador que o cabeçalho escondia
+
+`# BACKLOG` é `ROUND([# TOTAL BACKLOG AGENDADO] / [# MEDIA INSTALADO BACKLOG], 1)` mais
+" Dias". O cabeçalho mostrava o **resultado** e o **denominador**, nunca o numerador — a
+Juliana tinha de caçá-lo dentro do gráfico BACKLOG lá embaixo. Entrou como card nativo
+(`visuais-novos/relatorio-do-mes.yaml`), com o **mesmo filtro** do card do `# BACKLOG`
+copiado byte a byte: se os contextos divergirem, o cabeçalho passa a mostrar dois números
+que não fecham entre si, que é a confusão que o card existe para acabar. Herda a borda da
+medida: aos domingos ela devolve BLANK de propósito, então o card nasce vazio no domingo —
+igual ao `# BACKLOG` ao lado, que divide por ele.
+
+O `layout:valida` pegou o visual nativo fora de `kpis/faixas/ocultos` na primeira
+tentativa. Era para pegar mesmo.
+
+### O que NÃO foi feito, e por quê
+
+**"A coluna Slot Agenda mostra o futuro, não só o dia selecionado"** (Liathiele). O
+diagnóstico dela era que faltavam colunas. Não é. É a cadeia de relacionamentos:
+
+```
+calendar[Data]                  -> Status Protocolo Dia[Dia]   (filtra por DIA       OK)
+Status Protocolo Dia[protocolo] -> FIELD AGENDA[Protocolo]      (filtra por PROTOCOLO NAO)
+```
+
+Escolher 01/12 seleciona os **protocolos** com agenda naquele dia e traz **todos os slots
+deles**, futuros inclusive. Isso é a forma do modelo do Power BI original, não defeito
+nosso. Consertar muda número e diverge do relatório — decisão do Erick, com paridade
+refeita, não commit de ninguém.
+
+**Renomear "Detalhamento instalação Ponto Adicional" para "Detalhamento Fibra/Troca com 2º
+Ponto"**. Parecia o item mais barato da planilha. Não é: o visual filtra `TIPO DE PROTOCOLO
+IN ("TEC - Instalação de Roteador Adicional")` — ele mostra o roteador AVULSO. O título
+novo descreveria outra coisa. Renomear sozinho trocaria um nome certo por um nome falso; o
+nome só faz sentido junto com a regra de "avulso × combo", que ninguém escreveu ainda.
+
+**Sábado fora da média** (Juliana) ficou parado por conflito entre dois solicitantes da
+mesma planilha: o peso do sábado já foi `0.5` e virou `1`, e o motivo está no código —
+"Cerqueira afirmou que o sábado era 100%", 19/05/2025, em `calendario-instalado.spec.yaml`.
+Além disso o `PESO` alimenta `# MEDIA AGENDADO`, `# MEDIA INSTALADO BACKLOG`, `# MEDIA
+INSTALADO MENSAL`, `# MEDIA CRIADOS` e o `# BACKLOG` em dias: mexer ali move o backlog do
+relatório inteiro.
+
+**Excluir "Roteador Adicional" da premiação** (Liathiele) tem razão factual — o "Premiação
+Instalação - Resumo" exclui `"TEC - Instalação de Roteador (Wi-fi) e Migração de Plano"`
+mas **não** `"TEC - Instalação de Roteador Adicional"`, enquanto `# TOTAL MÊS ATIVO` exclui
+os dois. É um filtro de uma linha que muda quanto o instalador recebe. Aprovação de quem
+define a política, não commit.
+
+**Padronizar as legendas da Agenda de Hoje por Base** (Liathiele): `Em execução` para "Em
+atendimento" e `A caminho` para "Em deslocamento" são renomeação pura. `Concluído` para
+"Produtiva" **não é**: `concluido` é status sistêmico (`A Faturar`, `Fechado`, `Encerrado`)
+ou alocação de patrimônio hoje, e um atendimento concluído pode ser improdutivo. Trocar o
+rótulo sem trocar a regra faz o número mentir com cara de certo.
+
+## #276 — correções do #275: um visual duplicado que subiu, e o snapshot com `calendar` obsoleta desde 24/11 (01/12)
+
+Auditoria do próprio #275, feita a pedido do Erick depois que ele cobrou. Achou três
+coisas: um visual **duplicado** que foi para `staging`, duas afirmações erradas no
+texto, e um estado do snapshot que não tem nada a ver com os pedidos mas trava páginas.
+
+### O duplicado: a Visão Geral JÁ tinha o filtro de instalação
+
+O #275 diz que `visao-geral` segmentava só `PROTOCOLOS GERAL[STATUS]` (o sistêmico) e
+que faltava a calculada `STATUS PROTOCOLO` (Instalado / Não Instalado). **Falso.** A
+página já tem `d3f5075f753555c500ed`, um `advancedSlicerVisual` intitulado "STATUS
+INSTALAÇÃO", exatamente sobre `PROTOCOLOS GERAL[STATUS PROTOCOLO]`.
+
+O slicer nativo `vg-status-instalacao` era, portanto, um segundo controle para a mesma
+coluna — dois botões idênticos na barra. Foi **removido**, junto com a entrada no
+`ocultos` do layout e os testes que o cobravam.
+
+**A causa é a mesma do erro anterior, e é o que torna este caso instrutivo.** Segmentação
+pode ser `slicer` **ou** `advancedSlicerVisual`. A primeira varredura das specs procurou
+só `type: slicer`; isso já tinha produzido a conclusão errada sobre o Relatório do Mês, e
+foi corrigido. Mas **as conclusões tiradas antes, com a ferramenta defeituosa, não foram
+refeitas** — e a da `visao-geral` era uma delas. Corrigir a ferramenta não corrige o que
+já foi concluído com ela: depois de achar um erro de método, o trabalho é reexaminar tudo
+que saiu dele, não só seguir em frente com o método novo.
+
+Consequência prática para a planilha: o pedido da Liathiele ("ver só instalação
+concluída") e o 2º dos três status da Juliana **já estavam atendidos**. Ninguém precisa
+fazer nada.
+
+### Duas afirmações erradas no #275
+
+1. "distintos **medidos** nos goldens: `PROTOCOLOS` 8". Não existe `protocolos.golden.json`.
+   O 8 está certo — a tabela é `DISTINCT('PROTOCOLOS GERAL'[TIPO DE PROTOCOLO])`, e essa
+   foi medida —, mas é **dedução**, não medição. O comentário em `segmentacoesDaTela.ts`
+   agora marca qual número é qual.
+2. A conta "4 já atendidos, 1 bug, 3 decisão, 3 dado" soma **11 de 15**.
+
+### O snapshot está com `calendar` obsoleta desde 24/11 — e isso não é dos pedidos
+
+Ao subir a API numa cópia do snapshot, `relatorio-do-mes` e `agendamento-field` entram em
+laço de recusa. A mensagem da API é exata:
+
+```
+Snapshot desatualizado: 'calendar' foi congelada em 2026-11-24T11:36:24Z, antes da
+materialização mais recente de 'FIELD AGENDA', de que ela nasce (2026-11-24T11:38:39Z).
+Rode: npm run snapshot:calculadas -- --tabela="calendar"
+```
+
+Dois minutos de diferença, parados desde 24/11. Em produção não aparece porque o refresh
+recongela a cada ciclo; aparece em qualquer runtime com `--sem-refresh`.
+
+**E o conserto sugerido pela própria mensagem não roda offline:** congelar `calendar`
+avalia `FIELD AGENDA[Relato]`, e a FIELD AGENDA completa não está no snapshot
+(`completa_no_snapshot: false`, `projecao.yaml`). Sem fonte/SRD, não há como recongelar —
+o que também significa que **não dá para validar essas páginas na tela sem VPN**.
+
+### O que isto custou, e o que fica
+
+Antes de descobrir as flags, a API foi subida de uma worktree com o `snapshot/` em
+**junção** para o do checkout principal. O agendador de refresh vive dentro da API e
+começa a gravar no arranque: em um minuto regravou `apuracao-premiacao`,
+`backlog-instalacao`, `capacidade-equipe` e `consolidado-clientes`, mais
+`refresh-status.json` (que ficou com `falhasConsecutivas: 1` nos três grupos, porque o
+processo foi morto no meio). Os quatro `.jsonl.gz` passam no `gzip -t`, e **nenhuma
+calculada depende deles** — conferido com `queriesDeOrigemDaCalculada` —, então não houve
+inconsistência; a trava órfã foi removida.
+
+As três flags que evitariam tudo isso **já existiam**: `--sem-refresh`, `--sem-poller`,
+`--sem-login`. O erro foi não ler as opções antes de subir.
+
+Daí nasceu `npm run worktree:prepara` (`backend/tools/worktree/`): copia o snapshot para
+a worktree e **recusa** as condições perigosas — destino que é link em vez de cópia, porta
+já ocupada, destino igual à origem. As decisões ficam em `regras.ts`, puras e testadas;
+o `index.ts` só lê disco e obedece. A trava de materialização não entra na cópia, porque
+chegaria apontando o PID de outro dono.
+
+## #277 — o "teste instável" eram dois, e nenhum dos dois era instável de verdade (01/12)
+
+No fecho do #276 ficou registrado um `fail 1` numa corrida do backend entre quatro, sem
+identificação: o filtro da própria corrida cortou a linha que diz QUAL teste falhou. A
+conclusão de então — "instável, o CI dirá" — estava errada em dois pontos.
+
+**Primeiro, a reconstrução que eu dei como provável também estava errada.** A corrida que
+falhou tinha 2570 testes, e nenhum commit tem essa contagem; concluí daí que ela rodara
+sobre árvore em edição e que a falha era o `principalDoApontador` com `path.sep`, corrigido
+minutos depois. A premissa (árvore em edição) está certa — o commit `2c71438` é de 13:45:42
+e a corrida é de 13:36. A conclusão não: repetida a suíte cinco vezes sobre o commit, a
+quinta falhou com **dois** testes, e nenhum deles é o `principalDoApontador`.
+
+**Os dois são de tempo, e os dois estavam mal medidos:**
+
+### `backend/api/test/reaquecimento.test.ts` — "só o PRIMEIRO GET depois do evento é contado"
+
+```
+Error: o reaquecimento não terminou   (23762ms)
+```
+
+O arquivo tem DOIS testes que esperam o reaquecimento de fundo terminar, com o mesmo laço
+copiado. Um deles já tinha sido afrouxado de 10 s para 30 s, com comentário explicando por
+quê (a reserva de worker do #163 deixou o fundo com uma worker só, e na suíte inteira os
+10 s estouravam). **O outro ficou em 10 s.** Foi esse que falhou. Copiar o laço em vez de
+chamar uma função fez a correção valer para uma cópia e não para a outra.
+
+O laço tinha um segundo defeito, pior que o teto: ele consulta `/metricas` **sem pausa
+nenhuma**, em rajada, contra a mesma API que está reaquecendo — e disputa com ela a única
+worker de fundo. O laço atrasava aquilo que estava esperando. Por isso a corrida levou
+23,7 s para estourar um teto de 10 s: cada volta é um GET, e o teto só é conferido depois
+do `await`.
+
+Agora há uma função só, `esperaReaquecer(b)`, com os 30 s e uma pausa de 25 ms entre as
+consultas. Os dois testes chamam ela.
+
+### `backend/tools/refresh/test/daemon.test.ts` — "--por-grupo encerra ao receber SIGTERM"
+
+```
+esperava saída 0 ao encerrar --por-grupo, obteve status=null signal=SIGTERM   (3289ms)
+```
+
+O `spawnSync` tinha `timeout: 3000`. O filho é um `daemon.ts` de verdade: paga partida do
+Node e leitura do TypeScript antes de chegar a ouvir sinal. Com a suíte inteira ocupando a
+máquina, 3 s não bastam.
+
+**O que torna essa falha traiçoeira** é que o `spawnSync`, ao estourar o teto, mata o filho
+com SIGTERM — exatamente o sinal que o teste manda de propósito. A mensagem de falha fica
+idêntica à de uma regressão real no desligamento. O teto subiu para 30 s (ele existe para
+que um travamento não pendure a suíte, não para cronometrar o desligamento) e, antes da
+conferência do status, entrou uma que separa os dois casos: se `r.error.code` veio
+preenchido, quem matou foi o teto, e a mensagem diz isso.
+
+### A lição
+
+Teto de tempo em teste não é afirmação sobre desempenho — é guarda contra travamento, e
+deve ser folgado. Quem mede desempenho aqui é a sonda (`npm run probe:reaquecimento`),
+contra o snapshot de verdade. E chamar de "instável" um teste que não se identificou é
+parar de investigar cedo demais: bastou repetir a suíte com a saída inteira salva, cinco
+vezes, para os dois aparecerem com nome e motivo.
+
+### A prova: a pausa deixou o teste DUAS VEZES mais rápido
+
+O teto maior não é o que conserta; a pausa é. Seis corridas da suíte inteira antes e
+depois, tempo do teste "só o PRIMEIRO GET depois do evento é contado":
+
+| | corridas | tempo |
+|---|---|---|
+| laço em rajada | 5 | 10,6 s · 11,7 s · 12,8 s · 12,9 s · **estourou aos 23,8 s** |
+| com pausa de 25 ms | 6 | 5,4 s · 5,9 s · 6,1 s · 6,2 s · 6,2 s · 6,5 s |
+
+Metade do tempo, e nenhuma falha em seis. O laço sem pausa competia com a única worker de
+fundo pelo processador: ele atrasava, em cerca de 6 s, exatamente o reaquecimento que
+estava esperando. O teto de 10 s não era apertado por acaso — era apertado para um tempo
+que o próprio laço inflava.
+
+O teste do daemon leva 0,8 s a 2,4 s em máquina livre; na corrida que falhou levou 3,3 s.
+A margem do teto de 3 s era de uns 25%, ou seja, nenhuma.
+
+## #278 — a suíte não tem testes instáveis; tem tetos de tempo calibrados para uma máquina vazia (01/12)
+
+O #277 achou dois. Continuando a medir no mesmo dia, com a plataforma do Erick rodando
+na 3100, apareceram mais três — e nenhum deles falha por asserção. **Todos falham por
+tempo**, e todos passam sozinhos:
+
+| Teste | Teto | Quando estourou |
+|---|---|---|
+| `casca.test.ts` · nenhum módulo órfão | 5 s (padrão do Vitest) | 5021 ms, na suíte inteira |
+| `porta.test.ts` · `linhaDeComando` com acento | 15 s (produção, `porta.ts:135`) | 15,7–15,9 s |
+| `cache.test.ts` (arquivo inteiro) | 30 s | 30058 ms |
+| `cache-de-carga-worker.test.ts` | — | 26,4 s |
+| saúde: a fila POR CLASSE | — | 5,9 s e 9,6 s |
+| API responde durante materialização | — | 44,3 s |
+| resposta pré-geração não fica servida | — | 55,7 s |
+
+**A medida que resolve a dúvida:** com a máquina vazia, seis corridas seguidas da suíte
+do backend deram `fail 0`. Com a plataforma no ar na 3100, duas corridas seguidas deram
+3 falhas e 0 falhas. Não é o código que oscila — é quanto processador sobra.
+
+### O que foi consertado aqui, e o que NÃO foi
+
+Consertado: `casca.test.ts`. O teto dele era o padrão de 5 s do Vitest e a busca é O(n²)
+— cada arquivo procurado dentro do texto de todos os outros. Acrescentar UM arquivo em
+`src` (o `filtrosEntreAbas.ts`, do item 15 da planilha) foi o que o empurrou para 5021 ms.
+Teto explícito de 60 s, com o aviso de que o próximo conserto é tornar a busca linear, não
+subir o teto de novo.
+
+**NÃO consertado, de propósito: `porta.ts:135`.** O teto de 15 s ali é de PRODUÇÃO, não de
+teste — é quanto a plataforma espera o PowerShell responder quem é o dono de um processo
+antes de concluir "não é nosso" e recusar subir. O comentário do próprio arquivo conta que
+ele já subiu de 5 s para 15 s em 15/10/2026 pelo mesmo motivo. Subir de novo para acomodar
+uma bancada de teste com duas APIs no ar seria deixar a plataforma mais lenta em produção
+por um problema que só existe aqui. Em CI, onde nenhuma API roda ao lado, ele passa.
+
+### A lição, que é a mesma do #277 em escala maior
+
+Teto de tempo em teste é **guarda contra travamento**, não afirmação sobre desempenho.
+Calibrar o teto pelo tempo que o teste leva numa máquina vazia faz dele uma asserção sobre
+a máquina — e a máquina muda. Quem mede desempenho aqui são as sondas (`npm run probe:*`),
+contra o snapshot de verdade.
+
+E o corolário prático: **uma falha de teste vista uma vez não é "instável" até se provar
+que é.** Três vezes nesta sessão eu chamei de instável algo que tinha nome, teto e motivo
+— bastou repetir com a saída inteira salva e olhar a duração ao lado do nome.

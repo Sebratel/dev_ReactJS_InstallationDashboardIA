@@ -106,6 +106,12 @@ import {
   shaDasChaves,
 } from '../../../packages/snapshot/src/tabelas-calculadas.ts';
 import { CODIGO_FALHA_TRANSITORIA, ehFalhaTransitoria, resumoDoErro } from '../../../packages/snapshot/src/erro.ts';
+import {
+  aplicaTiposProtocoloNoSql,
+  buscaTiposProtocoloAtivosMaria,
+  configMariaTiposDoEnv,
+  QUERIES_COM_TIPOS_DINAMICOS,
+} from '../../../packages/snapshot/src/tipos-protocolo-sql.ts';
 import { adquireTrava, VAR_TRAVA_HERDADA } from '../../../packages/snapshot/src/trava.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -590,9 +596,32 @@ interface Resultado {
   modo?: 'completo' | 'incremental';
 }
 
-async function materializa(q: ResolvedQuery, saida: string): Promise<Resultado> {
+async function materializa(qOriginal: ResolvedQuery, saida: string): Promise<Resultado> {
   const inicio = Date.now();
   const avisos: string[] = [];
+
+  // Aplica a lista dinâmica de `DB_InstallationDashboard.protocol_types` nas queries
+  // gerais (`protocolos-geral`, `protocolos-tipo`, `protocolos-produtividade`) — tanto na
+  // própria query quanto nas dependências dela no registry (ex.: `backlog-agendado-futuro`
+  // depende de `protocolos-tipo`). Acontece ANTES de `planejaBusca` e `historico-congelado`
+  // para que o `shaDoSql` invalide o histórico automaticamente quando a lista mudar.
+  let q = qOriginal;
+  const cfgTipos = configMariaTiposDoEnv(process.env);
+  if (cfgTipos) {
+    const idsAtivos = await buscaTiposProtocoloAtivosMaria(cfgTipos);
+    if (idsAtivos && idsAtivos.length > 0) {
+      for (const idDin of QUERIES_COM_TIPOS_DINAMICOS) {
+        const entrada = registry.queries.get(idDin);
+        if (!entrada?.sql) continue;
+        const sqlNovo = aplicaTiposProtocoloNoSql(entrada.sql, idsAtivos);
+        if (sqlNovo !== entrada.sql) {
+          const atualizada = { ...entrada, sql: sqlNovo };
+          registry.queries.set(idDin, atualizada);
+          if (idDin === q.id) q = atualizada;
+        }
+      }
+    }
+  }
   // Dois caminhos, e a diferença importa. O ANTERIOR é o que está em disco — pode ser
   // `.jsonl` de antes da compressão, e é dele que a incremental lê a marca e as linhas.
   // O DESTINO é onde esta carga grava, e o sufixo dele vem de `--sem-comprimir`, não do

@@ -10,7 +10,15 @@
 // acontecem, ou nenhuma.
 
 import mysql from 'mysql2/promise';
-import { DDL_DAS_METAS } from './loja-metas-maria.ts';
+import {
+  DDL_DAS_METAS,
+  DDL_DAS_METAS_MENSAIS,
+  SEMENTE_METAS_MENSAIS,
+} from './loja-metas-maria.ts';
+import {
+  DDL_DOS_TIPOS_PROTOCOLO,
+  SEMENTE_TIPOS_PROTOCOLO,
+} from './loja-tipos-protocolo-maria.ts';
 import { DDL_DA_IA } from './ia/loja-ia.ts';
 import type { LinhasDeAcesso, LojaDeAcesso, Mudanca, RegistroDeAuditoria } from './permissoes.ts';
 
@@ -108,10 +116,15 @@ export const DDL_DA_API = [
   PRIMARY KEY (day, screen_id, email),
   KEY by_screen (screen_id, day)
 ) ENGINE = InnoDB`,
-  // Os numeros de negocio que um gestor edita pela aba "Metas" (12/11/2026, QA D-20).
+  // Os numeros de negocio que um gestor edita pela aba "Metas" (12/11/2026, QA D-20;
+  // historico mensal em 07/12/2026, sem apagar a tabela original).
   // O DDL mora em `loja-metas-maria.ts`, junto da loja que o usa; aqui so entra na
   // mesma subida das outras, porque a estacao nao alcanca o MariaDB e a API alcanca.
   DDL_DAS_METAS,
+  DDL_DAS_METAS_MENSAIS,
+  SEMENTE_METAS_MENSAIS,
+  DDL_DOS_TIPOS_PROTOCOLO,
+  SEMENTE_TIPOS_PROTOCOLO,
   DDL_DA_IA,
 ];
 
@@ -149,7 +162,7 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
       const [emails] = await pool.query('SELECT screen_id AS tela, email FROM screen_users');
       const [pedidos] = await pool.query(
         "SELECT email, attempts AS tentativas, last_seen_at AS ultimaVez FROM access_requests WHERE status = 'pending' " +
-          'ORDER BY last_seen_at DESC LIMIT 200',
+        'ORDER BY last_seen_at DESC LIMIT 200',
       );
       // Tabela de 20/10/2026: se ainda não existe, ninguém tem regra — o resto da leitura
       // não pode cair junto (ela decide quem abre cada aba).
@@ -228,7 +241,7 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
           if (m.telas.length > 0) {
             await c.query(
               "UPDATE access_requests SET status = 'approved', resolved_at = CURRENT_TIMESTAMP(3), resolved_by = ? " +
-                "WHERE email = ? AND status = 'pending'",
+              "WHERE email = ? AND status = 'pending'",
               [porQuem, m.email],
             );
           }
@@ -238,7 +251,7 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
           antes = 'pending';
           await c.query(
             "UPDATE access_requests SET status = 'dismissed', resolved_at = CURRENT_TIMESTAMP(3), resolved_by = ? " +
-              'WHERE email = ?',
+            'WHERE email = ?',
             [porQuem, m.email],
           );
           depois = 'dismissed';
@@ -249,7 +262,7 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
           else {
             await c.query(
               'INSERT INTO user_roles (email, role, updated_by) VALUES (?, ?, ?) ' +
-                'ON DUPLICATE KEY UPDATE role = VALUES(role), updated_by = VALUES(updated_by)',
+              'ON DUPLICATE KEY UPDATE role = VALUES(role), updated_by = VALUES(updated_by)',
               [m.email, m.papel, porQuem],
             );
           }
@@ -261,7 +274,7 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
           const modo = MODO_PARA_O_BANCO[m.modo];
           await c.query(
             'INSERT INTO screens (screen_id, access_mode, updated_by) VALUES (?, ?, ?) ' +
-              'ON DUPLICATE KEY UPDATE access_mode = VALUES(access_mode), updated_by = VALUES(updated_by)',
+            'ON DUPLICATE KEY UPDATE access_mode = VALUES(access_mode), updated_by = VALUES(updated_by)',
             [m.tela, modo, porQuem],
           );
           depois = modo;
@@ -283,7 +296,7 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
           const nomes = Object.keys(campos);
           await c.query(
             `INSERT INTO user_access_rules (email, updated_by, ${nomes.join(', ')}) VALUES (?, ?, ${nomes.map(() => '?').join(', ')}) ` +
-              `ON DUPLICATE KEY UPDATE updated_by = VALUES(updated_by), ${nomes.map((n) => `${n} = VALUES(${n})`).join(', ')}`,
+            `ON DUPLICATE KEY UPDATE updated_by = VALUES(updated_by), ${nomes.map((n) => `${n} = VALUES(${n})`).join(', ')}`,
             [m.email, porQuem, ...Object.values(campos)],
           );
           depois = campos;
@@ -293,7 +306,7 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
           antes = (r as unknown[])[0] ?? null;
           await c.query(
             'INSERT INTO access_profiles (profile_id, name, screens, updated_by) VALUES (?, ?, ?, ?) ' +
-              'ON DUPLICATE KEY UPDATE name = VALUES(name), screens = VALUES(screens), updated_by = VALUES(updated_by)',
+            'ON DUPLICATE KEY UPDATE name = VALUES(name), screens = VALUES(screens), updated_by = VALUES(updated_by)',
             [m.id, m.nome, JSON.stringify(m.telas), porQuem],
           );
           depois = { name: m.nome, screens: m.telas };
@@ -313,13 +326,13 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
           else {
             await c.query(
               'INSERT INTO access_profile_members (email, profile_id, updated_by) VALUES (?, ?, ?) ' +
-                'ON DUPLICATE KEY UPDATE profile_id = VALUES(profile_id), updated_by = VALUES(updated_by)',
+              'ON DUPLICATE KEY UPDATE profile_id = VALUES(profile_id), updated_by = VALUES(updated_by)',
               [m.email, m.perfil, porQuem],
             );
             // Dar perfil a quem pediu acesso resolve o pedido, como dar abas.
             await c.query(
               "UPDATE access_requests SET status = 'approved', resolved_at = CURRENT_TIMESTAMP(3), resolved_by = ? " +
-                "WHERE email = ? AND status = 'pending'",
+              "WHERE email = ? AND status = 'pending'",
               [porQuem, m.email],
             );
           }
@@ -341,7 +354,7 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
         );
         await c.commit();
       } catch (err) {
-        await c.rollback().catch(() => {});
+        await c.rollback().catch(() => { });
         throw err;
       } finally {
         c.release();
@@ -351,8 +364,8 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
     async historico(email: string | null, limite: number): Promise<RegistroDeAuditoria[]> {
       const [r] = await pool.query(
         'SELECT created_at, actor_email, action, target, before_value, after_value FROM audit_logs ' +
-          (email ? 'WHERE target = ? ' : '') +
-          'ORDER BY id DESC LIMIT ?',
+        (email ? 'WHERE target = ? ' : '') +
+        'ORDER BY id DESC LIMIT ?',
         email ? [email, limite] : [limite],
       );
       return (r as Record<string, unknown>[]).map((x) => ({
@@ -372,10 +385,10 @@ export function lojaMaria(pool: mysql.Pool): LojaDeAcesso {
     async registraPedido(email: string): Promise<void> {
       await pool.query(
         'INSERT INTO access_requests (email) VALUES (?) ON DUPLICATE KEY UPDATE ' +
-          'attempts = attempts + 1, last_seen_at = CURRENT_TIMESTAMP(3), ' +
-          "resolved_at = IF(status = 'approved', NULL, resolved_at), " +
-          "resolved_by = IF(status = 'approved', NULL, resolved_by), " +
-          "status = IF(status = 'approved', 'pending', status)",
+        'attempts = attempts + 1, last_seen_at = CURRENT_TIMESTAMP(3), ' +
+        "resolved_at = IF(status = 'approved', NULL, resolved_at), " +
+        "resolved_by = IF(status = 'approved', NULL, resolved_by), " +
+        "status = IF(status = 'approved', 'pending', status)",
         [email],
       );
     },

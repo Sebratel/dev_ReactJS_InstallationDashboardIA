@@ -54,8 +54,10 @@ export const REGIOES_ATIVACAO: readonly number[] = [29, 30, 34];
 export interface OpcoesDosInsights {
   /** O pool do Voalle (sessão somente-leitura, `createVoallePool`). Criado na primeira consulta. */
   pool: () => Promise<PgPoolLike>;
-  /** A meta do mês gravada na aba "Metas" (`meta_mes`), ou `null` se ninguém gravou. */
-  metaMes?: () => Promise<number | null>;
+  /** A meta do mês gravada na aba "Metas" (`meta_mes`) para o mês `AAAA-MM`, ou `null`. */
+  metaMes?: (mes: string) => Promise<number | null>;
+  /** Lista de `incident_type_id` ativos configurados em `protocol_types`, ou `null` para usar o padrão. */
+  tiposProtocolo?: () => Promise<readonly number[] | null>;
   regioesAtivacao?: readonly number[];
   /** Só teste: troca o relógio do dia, o do cache e a fonte de chuva. */
   agora?: () => Agora;
@@ -139,15 +141,32 @@ export function criaInsights(o: OpcoesDosInsights) {
 
   // --------------------------------------------------------------------- carregadores
 
+  async function tiposAtivos(): Promise<readonly number[]> {
+    if (!o.tiposProtocolo) return TODOS_OS_TIPOS;
+    try {
+      const ids = await o.tiposProtocolo();
+      if (ids && ids.length > 0) return [...new Set(ids)].sort((a, b) => a - b);
+    } catch {
+      // Falha na leitura do MariaDB nunca derruba Operação ao Vivo / Previsões.
+    }
+    return TODOS_OS_TIPOS;
+  }
+
   /**
    * Instalações desde 2025, em duas metades: o passado (até 40 dias atrás) muda pouco e
    * fica 6 h em cache; os últimos 40 dias renovam a cada 2 min. A junção é por atendimento.
    */
   async function instalacoes(hoje: string): Promise<LinhaInstalacao[]> {
     const corte = somaDias(hoje, -40);
+    const tipos = await tiposAtivos();
+    const chaveTipos = tipos.join(',');
     const [antigo, recente] = await Promise.all([
-      memo('inst-antigo', 360 * MIN, () => consulta<LinhaInstalacao>('instalações (histórico)', Q_INSTALACOES, [TODOS_OS_TIPOS, HISTORICO_DESDE])),
-      memo('inst-recente', 2 * MIN, () => consulta<LinhaInstalacao>('instalações (recentes)', Q_INSTALACOES, [TODOS_OS_TIPOS, corte])),
+      memo(`inst-antigo:${chaveTipos}`, 360 * MIN, () =>
+        consulta<LinhaInstalacao>('instalações (histórico)', Q_INSTALACOES, [tipos, HISTORICO_DESDE]),
+      ),
+      memo(`inst-recente:${chaveTipos}`, 2 * MIN, () =>
+        consulta<LinhaInstalacao>('instalações (recentes)', Q_INSTALACOES, [tipos, corte]),
+      ),
     ]);
     const porAid = new Map<string, LinhaInstalacao>();
     for (const r of antigo) if (r.data < corte) porAid.set(r.aid, r);
@@ -195,9 +214,9 @@ export function criaInsights(o: OpcoesDosInsights) {
       log(`[insights] chuva indisponível: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     });
-  const metaMes = async (): Promise<number | null> => {
+  const metaMes = async (mes: string): Promise<number | null> => {
     try {
-      return o.metaMes ? await o.metaMes() : null;
+      return o.metaMes ? await o.metaMes(mes) : null;
     } catch {
       return null;
     }
@@ -223,7 +242,7 @@ export function criaInsights(o: OpcoesDosInsights) {
       tempos(),
       clima(hoje),
       agendaFutura(hoje),
-      metaMes(),
+      metaMes(hoje.slice(0, 7)),
     ]);
     const creditos = montaCreditos(inst, aux);
     const previsao = preve({ instalacoes: inst, clima: chuvaPorDia, agendaFutura: futura, agora, metaMes: meta });

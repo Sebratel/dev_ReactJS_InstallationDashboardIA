@@ -85,3 +85,32 @@ export function seloDeStatus(texto: string): 'sim' | 'nao' | 'alerta' | null {
     return 'alerta';
   return null;
 }
+
+export type ChaveDeFaixaPremiacao = 'sem' | '1' | '2' | '3' | '4' | '5' | '6';
+
+/** Índice da coluna de faixas de premiação numa tabela (`FAIXAS` / `FAIXA`), ou `-1`. */
+export function indiceDaColunaDeFaixa(
+  colunas: readonly { nome?: string | null }[],
+): number {
+  return colunas.findIndex((coluna) => {
+    const titulo = (coluna.nome ?? '').trim().toUpperCase();
+    return titulo === 'FAIXAS' || titulo === 'FAIXA';
+  });
+}
+
+/**
+ * Classifica uma linha da tabela de premiação na sua faixa oficial (`1`..`6` ou `sem`),
+ * ou `null` quando a tabela não tem coluna de faixa ou o valor não pertence à régua.
+ */
+export function faixaDePremiacaoDaLinha(
+  colunas: readonly { nome?: string | null }[],
+  linha: readonly unknown[],
+): ChaveDeFaixaPremiacao | null {
+  const indice = indiceDaColunaDeFaixa(colunas);
+  if (indice < 0) return null;
+  const bruto = linha[indice];
+  const texto = bruto === null || bruto === undefined ? '' : String(bruto).trim().toUpperCase();
+  if (texto === '' || texto === 'SEM FAIXA') return 'sem';
+  const match = /^FAIXA\s*([1-6])$/.exec(texto);
+  return match ? (match[1] as ChaveDeFaixaPremiacao) : null;
+}

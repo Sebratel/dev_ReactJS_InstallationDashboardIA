@@ -112,13 +112,62 @@ BEGIN NOT ATOMIC
     last_error VARCHAR(500) NULL
   ) ENGINE=InnoDB;
 
+  -- Metas de negócio (tabela original preservada + histórico mensal)
+  CREATE TABLE IF NOT EXISTS DB_InstallationDashboard.business_goals (
+    goal_id VARCHAR(64) NOT NULL PRIMARY KEY,
+    goal_value INT NOT NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    updated_by VARCHAR(254) NOT NULL
+  ) ENGINE=InnoDB;
+  INSERT IGNORE INTO DB_InstallationDashboard.business_goals (goal_id, goal_value, updated_by)
+  VALUES ('meta_mes', 2583, 'tudo-em-um-clique.sql');
+  CREATE TABLE IF NOT EXISTS DB_InstallationDashboard.business_goals_monthly (
+    goal_id VARCHAR(64) NOT NULL,
+    month CHAR(7) NOT NULL,
+    goal_value DECIMAL(12,4) NOT NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    updated_by VARCHAR(254) NOT NULL,
+    PRIMARY KEY (goal_id, month)
+  ) ENGINE=InnoDB;
+  INSERT IGNORE INTO DB_InstallationDashboard.business_goals_monthly (goal_id, month, goal_value, updated_by)
+  VALUES ('meta_mes', '2026-11', 2566, 'tudo-em-um-clique.sql');
+
+  -- Tipos de protocolo configuráveis (08/12/2026)
+  CREATE TABLE IF NOT EXISTS DB_InstallationDashboard.protocol_types (
+    incident_type_id INT NOT NULL PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    active TINYINT(1) NOT NULL DEFAULT 1,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    updated_by VARCHAR(254) NOT NULL,
+    KEY by_active (active, title)
+  ) ENGINE=InnoDB;
+  INSERT IGNORE INTO DB_InstallationDashboard.protocol_types (incident_type_id, title, active, updated_by)
+  VALUES
+    (12,   'TEC - Instalação de Fibra',               1, 'tudo-em-um-clique.sql'),
+    (15,   'TEC - Troca de Endereço',                 1, 'tudo-em-um-clique.sql'),
+    (249,  'TEC - Instalação de Rádio',               1, 'tudo-em-um-clique.sql'),
+    (268,  'TEC - Migração com troca de Equipamento', 1, 'tudo-em-um-clique.sql'),
+    (279,  'TEC - Instalação de Roteador Adicional',  1, 'tudo-em-um-clique.sql'),
+    (1014, 'TEC - Instalação de Fibra – CORPORATIVO', 1, 'tudo-em-um-clique.sql'),
+    (1015, 'TEC - Instalação de Radio – CORPORATIVO', 1, 'tudo-em-um-clique.sql'),
+    (1136, 'TEC - Instalação de Fibra - Cortesia',    1, 'tudo-em-um-clique.sql'),
+    (1160, 'TEC - Suporte de Retorno Prioritário',    1, 'tudo-em-um-clique.sql'),
+    (1254, '#HR - TEC - Instalação de Fibra',         1, 'tudo-em-um-clique.sql'),
+    (1255, '#HR - TEC - Instalação de Fibra',         1, 'tudo-em-um-clique.sql'),
+    (1256, '#HR - TEC - Troca de Endereço',           1, 'tudo-em-um-clique.sql'),
+    (1297, 'TEC-CORP-ATIVACAO',                       1, 'tudo-em-um-clique.sql'),
+    (1298, 'TEC-CORP-TROCA-ENDERECO',                 1, 'tudo-em-um-clique.sql');
+
   -- Usuários de privilégio mínimo (exige GRANT OPTION). Não altera nenhum usuário existente.
   CREATE USER IF NOT EXISTS 'installation_reader'@'%' IDENTIFIED BY 'TROQUE_SENHA_1';
   GRANT SELECT ON DB_Applicattion.* TO 'installation_reader'@'%';
   GRANT SELECT ON DB_InstallationDashboard.employee_managers TO 'installation_reader'@'%';
   GRANT SELECT ON DB_InstallationDashboard.team_capacities   TO 'installation_reader'@'%';
   GRANT SELECT ON DB_InstallationDashboard.installer_awards  TO 'installation_reader'@'%';
-  GRANT SELECT ON DB_InstallationDashboard.data_syncs        TO 'installation_reader'@'%';
+  GRANT SELECT ON DB_InstallationDashboard.data_syncs             TO 'installation_reader'@'%';
+  GRANT SELECT ON DB_InstallationDashboard.business_goals         TO 'installation_reader'@'%';
+  GRANT SELECT ON DB_InstallationDashboard.business_goals_monthly TO 'installation_reader'@'%';
+  GRANT SELECT ON DB_InstallationDashboard.protocol_types         TO 'installation_reader'@'%';
 
   CREATE USER IF NOT EXISTS 'installation_access'@'%' IDENTIFIED BY 'TROQUE_SENHA_2';
   GRANT SELECT, INSERT, UPDATE, DELETE ON DB_InstallationDashboard.user_roles      TO 'installation_access'@'%';
@@ -127,7 +176,10 @@ BEGIN NOT ATOMIC
   GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.access_requests TO 'installation_access'@'%';
   GRANT SELECT, INSERT                 ON DB_InstallationDashboard.audit_logs      TO 'installation_access'@'%';
   GRANT SELECT, INSERT                 ON DB_InstallationDashboard.security_events TO 'installation_access'@'%';
-  GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.screen_usage_daily TO 'installation_access'@'%';
+  GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.screen_usage_daily     TO 'installation_access'@'%';
+  GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.business_goals         TO 'installation_access'@'%';
+  GRANT SELECT, INSERT, UPDATE         ON DB_InstallationDashboard.business_goals_monthly TO 'installation_access'@'%';
+  GRANT SELECT, INSERT, UPDATE, DELETE ON DB_InstallationDashboard.protocol_types         TO 'installation_access'@'%';
 
   CREATE USER IF NOT EXISTS 'installation_n8n'@'%' IDENTIFIED BY 'TROQUE_SENHA_3';
   GRANT SELECT, INSERT, DELETE ON DB_InstallationDashboard.employee_managers TO 'installation_n8n'@'%';

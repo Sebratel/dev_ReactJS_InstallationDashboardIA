@@ -37,6 +37,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as setTimeoutPromessa } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { escreve } from '../../packages/snapshot/src/formato.ts';
 import { arquivoDaQuery, escreveManifesto } from '../../packages/snapshot/src/manifesto.ts';
@@ -165,6 +166,40 @@ async function abreSse(b: Bancada): Promise<{
   };
 }
 
+/**
+ * Quanto se espera o reaquecimento de fundo terminar.
+ *
+ * 30 s e não 10: desde a reserva de worker (ACHADOS #163) o fundo usa UMA worker só,
+ * e na suíte inteira — arquivos em paralelo — os 10 s estouraram. O que estes testes
+ * afirmam é que o reaquecimento ACONTECE e é contado, nunca quanto ele demora; quem
+ * cronometra é `npm run probe:reaquecimento`, contra o snapshot de verdade.
+ */
+const PACIENCIA_DO_REAQUECIMENTO_MS = 30_000;
+
+/**
+ * A pausa entre uma consulta de métricas e a seguinte.
+ *
+ * Não é educação: sem ela o laço dispara GETs em rajada contra a MESMA API que está
+ * reaquecendo, e disputa com ele a única worker de fundo. O laço sem pausa chega a
+ * atrasar aquilo que ele espera.
+ */
+const PAUSA_ENTRE_CONSULTAS_MS = 25;
+
+/**
+ * Espera o reaquecimento de fundo terminar pela própria métrica de saúde.
+ *
+ * Existe como função, e não como laço repetido em cada teste, porque já houve a
+ * divergência: a espera de um teste foi afrouxada para 30 s e a do outro ficou em
+ * 10 s, e foi exatamente essa que falhou de vez em quando (ACHADOS #277).
+ */
+async function esperaReaquecer(b: Bancada): Promise<void> {
+  const limite = Date.now() + PACIENCIA_DO_REAQUECIMENTO_MS;
+  while (!(await b.metricas()).rewarm_sucesso) {
+    if (Date.now() > limite) throw new Error('o reaquecimento não terminou');
+    await setTimeoutPromessa(PAUSA_ENTRE_CONSULTAS_MS);
+  }
+}
+
 /** Um reaquecimento de verdade: os mesmos GETs que o `Aquecedor` faria. */
 const reaquecendoDeVerdade = async (paginas: readonly string[], bancada: () => Bancada): Promise<void> => {
   for (const p of paginas) await bancada().comoAquecedor(`/api/dashboards/${p}`);
@@ -214,14 +249,7 @@ test('quem chega DEPOIS do evento encontra a página pronta — e isso é contad
   const b = await sobe(reaquecendoDeVerdade);
   try {
     b.servidor.aoTabelaMudar(TABELA, QUERY);
-    // Espera o reaquecimento terminar pela própria saúde, sem cronometrar nada. 30 s e
-    // não 10: desde a reserva de worker (ACHADOS #163) o fundo usa uma worker só, e na
-    // suíte inteira — arquivos em paralelo — os 10 s estouraram duas vezes seguidas.
-    // O que se afirma é que o reaquecimento ACONTECE e é contado, não quanto demora.
-    const limite = Date.now() + 30_000;
-    while (!(await b.metricas()).rewarm_sucesso) {
-      if (Date.now() > limite) throw new Error('o reaquecimento não terminou');
-    }
+    await esperaReaquecer(b);
 
     const r = await (await b.busca('/api/dashboards/capa')).json();
     assert.equal(r.cache, 'hit', 'o reaquecimento não encheu a chave que a tela pede');
@@ -438,10 +466,7 @@ test('só o PRIMEIRO GET depois do evento é contado', async () => {
   const b = await sobe(reaquecendoDeVerdade);
   try {
     b.servidor.aoTabelaMudar(TABELA, QUERY);
-    const limite = Date.now() + 10_000;
-    while (!(await b.metricas()).rewarm_sucesso) {
-      if (Date.now() > limite) throw new Error('o reaquecimento não terminou');
-    }
+    await esperaReaquecer(b);
 
     await b.busca('/api/dashboards/capa');
     await b.busca('/api/dashboards/capa');

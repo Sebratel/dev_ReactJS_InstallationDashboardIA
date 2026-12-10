@@ -50,12 +50,14 @@ test('`agendamento-field` abre no mês CORRENTE, não no último fechado', () =>
   assert.equal(resumo(filtrosPadrao('diario-instalacao', EM)), 'Ano=2026+Mês=agosto');
 });
 
-test('`visao-geral` abre em "Todos" — não tem filtro padrão (Erick, 09/09)', () => {
-  // Ver o comentário de `POR_PAGINA` em `filtros-padrao.ts`: a auditoria de 20/08 que
-  // travava esta página num mês media contra um estado que não dava para confirmar
-  // como padrão. Conferido ao vivo em 09/09: os sete seletores abrem em "Todos".
-  assert.deepEqual(filtrosPadrao('visao-geral', EM), []);
-  assert.deepEqual(filtrosRecentes('visao-geral', EM), []);
+test('`visao-geral` abre pré-filtrada em STATUS PROTOCOLO = Instalado (removível, sem filtro de data)', () => {
+  // 08/12/2026 — pedido #4 (Liathiele), aprovado pelo Erick: abre em Instalado com
+  // possibilidade de tirar o filtro na barra para ver Não Instalado ou Todos.
+  const esperado = [
+    { tabela: 'PROTOCOLOS GERAL', coluna: 'STATUS PROTOCOLO', valores: ['Instalado'] },
+  ];
+  assert.deepEqual(filtrosPadrao('visao-geral', EM), esperado);
+  assert.deepEqual(filtrosRecentes('visao-geral', EM), [esperado]);
 });
 
 test('o aquecimento de `agendamento-field` começa no mês corrente e anda para trás', () => {

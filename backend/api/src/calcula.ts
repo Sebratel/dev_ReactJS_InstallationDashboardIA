@@ -409,6 +409,40 @@ const SEGMENTACOES = new Set(['slicer', 'advancedSlicerVisual']);
  * valores de um nível, é um caminho. Tratá-la como se fosse o primeiro nível
  * aplicaria um filtro que o usuário não pediu.
  */
+/** Uma coluna que uma página sabe recortar. */
+export interface ColunaQueRecorta {
+  tabela: string;
+  coluna: string;
+}
+
+/**
+ * As colunas que esta página oferece como filtro, sem repetição.
+ *
+ * Serve para a tela LEVAR o filtro de uma aba para a outra (pedido da operação de
+ * 01/12/2026, item 15): ela só leva o que o destino também recorta.
+ *
+ * **Quem não entra, e por quê.** Segmentação de hierarquia de data (`niveis`) e
+ * segmentação que não filtra (`naoFiltra`) ficam de fora. Um filtro levado tem de
+ * aparecer no destino como controle que a pessoa vê e desfaz; filtro que chega e não
+ * tem onde ser desfeito é número mudando sem explicação — exatamente o que a tela
+ * existe para não fazer.
+ *
+ * Lê só a spec, que o servidor já tem em memória: sem disco e sem cálculo.
+ */
+export function colunasQueRecortam(dash: DashboardSpec): ColunaQueRecorta[] {
+  const vistas = new Set<string>();
+  const colunas: ColunaQueRecorta[] = [];
+  for (const visual of dash.visuals ?? []) {
+    const seg = segmentacaoDe(visual);
+    if (!seg || seg.naoFiltra || seg.niveis) continue;
+    const chave = `${seg.tabela}\u0000${seg.coluna}`;
+    if (vistas.has(chave)) continue;
+    vistas.add(chave);
+    colunas.push({ tabela: seg.tabela, coluna: seg.coluna });
+  }
+  return colunas;
+}
+
 export function segmentacaoDe(v: VisualSpec): Segmentacao | undefined {
   if (!SEGMENTACOES.has(v.type)) return undefined;
 
