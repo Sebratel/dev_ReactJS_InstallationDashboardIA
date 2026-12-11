@@ -825,6 +825,24 @@ inteiro (janela no SQL, expand no M, golden com as colunas) — e
 Golden regravado: `npm run validate:queries -- --only=alocacao-patrimonio`
 (65.411 linhas, 19 colunas).
 
+### `reincidencia` — a Manutenção Inicial segue o Power BI Gerencial (11/12/2026)
+
+Decisão do Erick, pedido da gerência (ACHADOS #279). O PBIP é do "INST - Relatório
+Instalação", que data a REINCIDÊNCIA pela manutenção. Esta tela segue o "INST - Relatório
+Instalação **Gerencial**", que data pela instalação. Três edições à mão:
+
+- `queries/reincidencia.spec.yaml`: no passo M `#"Data Inserida"`, `Data` passa a ser
+  `DateTime.Date([data_instalacao])` (era `[data_suporte]`). O SQL não muda, e o golden também não.
+- `measures/reincidencia.measures.yaml`: `CASOS MÊS ATUAL (MTD)` e `MANUTENÇÕES ÚLTIMOS 30
+  DIAS` filtram `ALL('REINCIDÊNCIA'[data_instalacao])` (eram `data_suporte`).
+- `measures/reincidencia.measures.yaml`: `Porcentagem` divide por
+  `CALCULATE(DISTINCTCOUNT('PROTOCOLOS GERAL'[SOLICITACAO]), [TIPO DE PROTOCOLO] IN {3 tipos de fibra})`
+  (era `[CONTAGEM INSTALADO FIBRA]`, só `TEC - Instalação de Fibra`).
+
+O DAX do Gerencial foi deduzido por comportamento (a API não entrega a expressão sem
+administrador); a prova está no #279. **Um `npm run extract` desfaz as três**; quem
+reprova é `validate/test/reincidencia-gerencial-spec.test.ts`.
+
 ## Estrutura de `backend/specs/`
 
 ```

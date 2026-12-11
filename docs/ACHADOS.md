@@ -18066,3 +18066,49 @@ contra o snapshot de verdade.
 E o corolário prático: **uma falha de teste vista uma vez não é "instável" até se provar
 que é.** Três vezes nesta sessão eu chamei de instável algo que tinha nome, teto e motivo
 — bastou repetir com a saída inteira salva e olhar a duração ao lado do nome.
+
+## #279 — Manutenção Inicial passa a seguir o Power BI Gerencial; o D-23 era comparação com o relatório errado (11/12)
+
+Reteste do Fabrício (QA, 11/12): "causa do D-23 confirmada no Power Query do Gerencial — o
+passo Data Inserida usa `data_instalacao`, o painel usa `data_suporte`". Medido antes de
+mexer, só com contagens, nos três modelos publicados (DAX de leitura pela Execute Queries):
+
+| Modelo | `REINCIDÊNCIA[Data]` vem de | MTD | 30 dias | Porcentagem |
+|---|---|---|---|---|
+| INST - Relatório Instalação | `data_suporte` (1.972 de 1.972) | 45 | 164 | 1.972 / 37.775 |
+| INST - Relatório Instalação **Gerencial** | `data_instalacao` (1.972 de 1.972) | 16 | 97 | 1.972 / 40.100 |
+| INST - Relatório Instalação Gerencial v1 | `data_suporte`; refresh falhou em 20/11 | — | — | — |
+
+O painel estava fiel ao relatório que o `CLAUDE.md` manda seguir; os números do roteiro
+(16 no mês, ~95 em 30 dias) são do Gerencial. **Decisão do Erick, 11/12: a Manutenção
+Inicial segue o Gerencial** — pedido da gerência. Só esta tela muda; as medidas e a coluna
+`Data` não são lidas por nenhuma outra página.
+
+O Power Query e o DAX do Gerencial não saem pela API (`INFO.PARTITIONS` e a expressão em
+`INFO.VIEW.MEASURES` pedem administrador). O M veio do print do Erick; o DAX foi deduzido
+por comportamento, com candidatas rodadas no próprio modelo:
+
+- `CASOS MÊS ATUAL (MTD)` e `MANUTENÇÕES ÚLTIMOS 30 DIAS` = as mesmas fórmulas trocando
+  `data_suporte` por `data_instalacao` (16 e 97, exatos).
+- `Porcentagem` = `[CONTAGEM REINCIDENCIA]` sobre `DISTINCTCOUNT(SOLICITACAO)` dos 3 tipos
+  de fibra (`TEC - Instalação de Fibra`, `#HR - TEC - Instalação de Fibra`,
+  `TEC - Instalação de Fibra – CORPORATIVO`) = 40.100, exato. O filtro de tipo SUBSTITUI o
+  da página: com `TIPO DE PROTOCOLO = "TEC - Troca de Endereço"` o Gerencial devolve o
+  mesmo valor e o Relatório Instalação devolve vazio — por isso é predicado de `CALCULATE`,
+  não `FILTER('PROTOCOLOS GERAL', …)`. O `[CONTAGEM INSTALADO FIBRA]` do Gerencial não
+  mudou (37.777); só o `Porcentagem` deixou de usá-lo.
+
+**Prova no mesmo instante** (20:37 UTC): o SQL da `reincidencia` contra o banco, agrupado
+pelo mês de `data_instalacao`, contra `REINCIDÊNCIA[Data]` do Gerencial. MTD 16 × 16,
+30 dias 97 × 97, e todos os meses de dez/2025 a dez/2026 iguais, menos novembro (137 × 139):
+a deriva de 2 linhas do `rn = 1` já descrita no #256.
+
+O que fica igual: o filtro DATA MANUTENÇÃO e o filtro de abertura (`filtros-padrao.ts`,
+`data_suporte` com escopo `ano`) seguem na data da manutenção — nada indica que o
+Gerencial mudou o slicer. O que muda na tela: o filtro DATA INSTALADO e o gráfico
+MANUTENÇÃO INICIAL POR MÊS passam a cortar pela instalação, via `Data` → `CALENDARIO
+INSTALADO`; as 51 linhas instaladas em dez/2025 ficam fora do calendário, como no Gerencial.
+
+Um `npm run extract` desfaz as duas specs; `validate/test/reincidencia-gerencial-spec.test.ts`
+reprova nesse dia. O gabarito de `paridade/manutencao-inicial.yaml` (11/08) é do Relatório
+Instalação e venceu para estes cards; refazer contra o Gerencial.
