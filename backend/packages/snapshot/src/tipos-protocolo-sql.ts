@@ -2,6 +2,11 @@
 // (`protocolos-geral`, `protocolos-tipo`, `protocolos-produtividade`) a partir da tabela
 // `DB_InstallationDashboard.protocol_types`.
 //
+// Dois caminhos usam isto: o refresh (`materializa`, uma leitura por carga) e o ao vivo
+// (`buscaAoVivo`, via `fonteDeTiposAtivos` montada em `contexto-ao-vivo.ts`). Sem o
+// segundo, a Agendamento Field e as páginas do ano servidas do SRD seguiam com os 14
+// chumbados enquanto o snapshot já trazia os tipos novos (11/12/2026).
+//
 // Regra de segurança para não corromper subconjuntos específicos (ex.: `troca-endereco`
 // com apenas `'15', '1298', '1256'`, ou lista de equipes de manutenção em `reincidencia`):
 //   - Só substitui cláusulas `IN (...)` cujo CONJUNTO de IDs é exatamente igual ao
@@ -106,6 +111,42 @@ export async function buscaTiposProtocoloAtivosMaria(
   } finally {
     await conexao?.end().catch(() => {});
   }
+}
+
+/**
+ * Os IDs ativos para um processo que vive muito (API, filho ao vivo): a leitura de
+ * `buscar` vale `ttlMs` e, quando falha, a última lista boa continua valendo — perder o
+ * MariaDB por um instante não pode fazer o ao vivo voltar aos 14 padrão no meio do dia.
+ * Sem lista boa nenhuma, devolve `null` e quem chama segue com o SQL da spec.
+ *
+ * O refresh não usa isto: cada filho dele materializa uma query e morre, então lê a
+ * tabela uma vez por carga (`buscaTiposProtocoloAtivosMaria` em `materializa`).
+ */
+export function fonteDeTiposAtivos(
+  buscar: () => Promise<readonly number[] | null>,
+  opcoes: { ttlMs?: number; agora?: () => number } = {},
+): () => Promise<number[] | null> {
+  const ttlMs = opcoes.ttlMs ?? 60_000;
+  const agora = opcoes.agora ?? Date.now;
+  let ultima: number[] | null = null;
+  let lidaEm = Number.NEGATIVE_INFINITY;
+  let emVoo: Promise<number[] | null> | null = null;
+  return () => {
+    if (agora() - lidaEm < ttlMs) return Promise.resolve(ultima);
+    emVoo ??= (async () => {
+      try {
+        const lidos = normalizaIdsProtocolo((await buscar()) ?? []);
+        if (lidos.length > 0) ultima = lidos;
+      } catch {
+        // A última lista boa continua valendo; o aviso fica com quem busca.
+      } finally {
+        lidaEm = agora();
+        emVoo = null;
+      }
+      return ultima;
+    })();
+    return emVoo;
+  };
 }
 
 export function configMariaTiposDoEnv(

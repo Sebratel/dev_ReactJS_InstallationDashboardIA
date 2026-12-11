@@ -23,6 +23,11 @@ import { QueryRegistry } from '../../packages/query-engine/src/registry.ts';
 import type { Connector } from '../../packages/query-engine/src/types.ts';
 import { leJuncoes, reconciliadorDe } from '../../packages/semantic-model/src/juncoes.ts';
 import { SemanticModel } from '../../packages/semantic-model/src/model.ts';
+import {
+  buscaTiposProtocoloAtivosMaria,
+  configMariaTiposDoEnv,
+  fonteDeTiposAtivos,
+} from '../../packages/snapshot/src/tipos-protocolo-sql.ts';
 
 export interface ContextoMontado {
   readonly ctx: ContextoAoVivo;
@@ -69,6 +74,13 @@ async function monta(root: string): Promise<ContextoMontado> {
   // roda a agenda e as contagens de relato em paralelo.
   const voalle = await createVoallePool({ ...cfg.voalle, poolMax: 4, statementTimeoutMs, applicationName: 'analytics-ao-vivo' });
   const maria = await createMariaPool({ ...cfg.maria, poolMax: 2, statementTimeoutMs });
+  // Configurações → Tipos de protocolo vale também aqui, e não só no refresh: sem isto a
+  // PROTOCOLOS GERAL servida do SRD trazia só os 14 chumbados na spec. Lida no máximo a
+  // cada minuto; banco fora mantém a última lista boa (`fonteDeTiposAtivos`).
+  const cfgTipos = configMariaTiposDoEnv(process.env);
+  const tiposProtocoloAtivos = cfgTipos
+    ? fonteDeTiposAtivos(() => buscaTiposProtocoloAtivosMaria(cfgTipos))
+    : undefined;
   return {
     ctx: {
       registry,
@@ -80,6 +92,7 @@ async function monta(root: string): Promise<ContextoMontado> {
       ]),
       culture,
       reconcilia,
+      ...(tiposProtocoloAtivos ? { tiposProtocoloAtivos } : {}),
     },
     model,
     relatosDoDia,

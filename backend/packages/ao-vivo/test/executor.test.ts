@@ -16,8 +16,10 @@ import {
   catalogoComSql,
   fechamentoDeM,
   recortesDoPedido,
+  sqlsDoPedido,
   type ContextoAoVivo,
 } from '../src/executor.ts';
+import { IDS_GERAIS_PADRAO } from '../../snapshot/src/tipos-protocolo-sql.ts';
 
 const SPECS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'specs');
 const registry = QueryRegistry.fromSpecsDir(SPECS);
@@ -81,6 +83,49 @@ test('dependência só leva recorte se o pedido traz TODOS os parâmetros dela',
 
 test('sem parâmetros, nada é recortado', () => {
   assert.equal(recortesDoPedido({ registry, catalogo }, { query: 'protocolos-geral' }).size, 0);
+});
+
+// Configurações → Tipos de protocolo (11/12/2026): o ao vivo usava o SQL da spec, com os
+// 14 chumbados, enquanto o refresh já aplicava a lista da tabela.
+const LISTA_COM_NOVO = "IN ('12', '15', '249', '268', '279', '1014', '1015', '1136', '1160', '1254', '1255', '1256', '1297', '1298', '1342')";
+
+test('a lista de tipos configurada entra na PROTOCOLOS GERAL do ao vivo, com a costura por cima', () => {
+  const recortes = recortesDoPedido({ registry, catalogo }, { query: 'protocolos-geral', params: { protocolos: ['1'] } });
+  const trocas = sqlsDoPedido({ registry, catalogo }, { query: 'protocolos-geral' }, recortes, [...IDS_GERAIS_PADRAO, 1342]);
+  const pg = trocas.get('protocolos-geral')!;
+  assert.ok(pg.includes(LISTA_COM_NOVO), 'a PG não recebeu a lista configurada');
+  assert.match(pg, /ANY\(:protocolos/, 'a costura do recorte sumiu');
+  // Subconjuntos próprios não mudam: a troca de endereço segue com os três dela.
+  assert.ok(trocas.get('troca-endereco')!.includes("AND it.id in ('15', '1298', '1256')"));
+  assert.ok(!trocas.get('troca-endereco')!.includes('1342'));
+});
+
+test('sem recorte, a lista configurada também vale (o lado do ano lê a PG inteira)', () => {
+  const trocas = sqlsDoPedido({ registry, catalogo }, { query: 'protocolos-geral' }, new Map(), [...IDS_GERAIS_PADRAO, 1342]);
+  assert.deepEqual([...trocas.keys()], ['protocolos-geral']);
+  assert.ok(trocas.get('protocolos-geral')!.includes(LISTA_COM_NOVO));
+});
+
+test('lista igual à padrão, vazia ou ausente: o SQL da spec, byte a byte', () => {
+  for (const ids of [IDS_GERAIS_PADRAO, [], null]) {
+    assert.equal(sqlsDoPedido({ registry, catalogo }, { query: 'protocolos-geral' }, new Map(), ids).size, 0);
+  }
+});
+
+test('buscaAoVivo pergunta a lista ao contexto e manda o SQL reescrito ao banco', async () => {
+  const pedidos: { sql: string; params?: Record<string, unknown> }[] = [];
+  let perguntas = 0;
+  const ctx: ContextoAoVivo = {
+    ...contexto(pedidos),
+    tiposProtocoloAtivos: async () => {
+      perguntas += 1;
+      return [...IDS_GERAIS_PADRAO, 1342];
+    },
+  };
+  await buscaAoVivo(ctx, { query: 'protocolos-tipo', agora: new Date('2026-12-11T12:00:00Z') });
+  assert.equal(perguntas, 1);
+  assert.ok(pedidos.some((p) => p.sql.includes("'1342'")), 'o banco não recebeu o tipo novo');
+  assert.ok(!registry.get('protocolos-tipo').sql!.includes("'1342'"), 'o catálogo do projeto foi alterado');
 });
 
 test('calculadasDaQuery espelha o refresh: grão de slot só com as colunas de grão', () => {

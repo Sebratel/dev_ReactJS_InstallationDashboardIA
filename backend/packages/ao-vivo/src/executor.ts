@@ -26,6 +26,7 @@ import { normalizeName, type SemanticModel } from '../../semantic-model/src/mode
 import { materializaColunas, materializaColunasPorGrao } from '../../snapshot/src/colunas-calculadas.ts';
 import type { Escalar } from '../../snapshot/src/formato.ts';
 import { GRAO_REDUZIDO_DE } from '../../snapshot/src/grao-reduzido.ts';
+import { aplicaTiposProtocoloNoSql, QUERIES_COM_TIPOS_DINAMICOS } from '../../snapshot/src/tipos-protocolo-sql.ts';
 import { fonteDoEngine } from '../../transform-engine/src/fonte.ts';
 import { queryDependencies, runQueries, type RunnerOptions } from '../../transform-engine/src/runner.ts';
 import { toDatasetRows } from '../../transform-engine/src/value.ts';
@@ -40,6 +41,12 @@ export interface ContextoAoVivo {
   readonly connectors: Map<string, Connector>;
   readonly culture: string | null;
   readonly reconcilia?: RunnerOptions['reconcilia'];
+  /**
+   * Os `incident_type_id` ativos em Configurações → Tipos de protocolo
+   * (`DB_InstallationDashboard.protocol_types`), como o refresh aplica em `materializa`.
+   * Ausente, ou `null`, é o SQL da spec com os 14 padrão.
+   */
+  readonly tiposProtocoloAtivos?: () => Promise<readonly number[] | null>;
 }
 
 export interface PedidoAoVivo {
@@ -152,15 +159,40 @@ export function calculadasDaQuery(
   return [];
 }
 
+/**
+ * O SQL que muda neste pedido: primeiro a lista de tipos de protocolo configurada nas
+ * queries gerais do fechamento de M (a mesma reescrita do refresh), depois a costura do
+ * recorte por cima. A ordem importa pouco — nenhuma âncora de `ao-vivo.yaml` contém a
+ * lista —, mas assim o recorte é aplicado ao SQL que o refresh também rodaria.
+ */
+export function sqlsDoPedido(
+  ctx: Pick<ContextoAoVivo, 'registry' | 'catalogo'>,
+  pedido: Pick<PedidoAoVivo, 'query'>,
+  recortes: ReadonlyMap<string, unknown>,
+  idsAtivos: readonly number[] | null,
+): Map<string, string> {
+  const trocas = new Map<string, string>();
+  if (idsAtivos?.length) {
+    for (const id of fechamentoDeM(ctx.registry, pedido.query)) {
+      if (!QUERIES_COM_TIPOS_DINAMICOS.has(id)) continue;
+      const sql = ctx.registry.get(id).sql ?? '';
+      const novo = aplicaTiposProtocoloNoSql(sql, idsAtivos);
+      if (novo !== sql) trocas.set(id, novo);
+    }
+  }
+  for (const id of recortes.keys()) {
+    trocas.set(id, costuraAoVivo(trocas.get(id) ?? ctx.registry.get(id).sql ?? '', ctx.catalogo.get(id)!));
+  }
+  return trocas;
+}
+
 export async function buscaAoVivo(ctx: ContextoAoVivo, pedido: PedidoAoVivo): Promise<ResultadoAoVivo> {
   const inicio = Date.now();
   const original = ctx.registry.get(pedido.query);
 
   const recortes = recortesDoPedido(ctx, pedido);
-  const trocas = new Map<string, string>();
-  for (const id of recortes.keys()) {
-    trocas.set(id, costuraAoVivo(ctx.registry.get(id).sql ?? '', ctx.catalogo.get(id)!));
-  }
+  const idsAtivos = ctx.tiposProtocoloAtivos ? await ctx.tiposProtocoloAtivos() : null;
+  const trocas = sqlsDoPedido(ctx, pedido, recortes, idsAtivos);
   const registry = trocas.size ? catalogoComSql(ctx.registry, trocas) : ctx.registry;
 
   const buscas: BuscaFeita[] = [];

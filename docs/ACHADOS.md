@@ -18112,3 +18112,45 @@ INSTALADO`; as 51 linhas instaladas em dez/2025 ficam fora do calendário, como 
 Um `npm run extract` desfaz as duas specs; `validate/test/reincidencia-gerencial-spec.test.ts`
 reprova nesse dia. O gabarito de `paridade/manutencao-inicial.yaml` (11/08) é do Relatório
 Instalação e venceu para estes cards; refazer contra o Gerencial.
+
+## #280 — Tipos de protocolo configurados chegavam ao snapshot, mas não ao ao vivo (11/12)
+
+Pergunta do Erick: "adicionar tipo em Configurações → Tipos de protocolo não reflete nos
+filtros, fica chumbado?". Medido antes de mexer.
+
+**O refresh já reflete.** `materializa` (`backend/tools/snapshot/src/index.ts`) lê
+`DB_InstallationDashboard.protocol_types` a cada carga e reescreve a lista dos 14 nas
+três queries gerais (`protocolos-geral`, `protocolos-tipo`, `protocolos-produtividade`).
+Carga de prova da `protocolos-geral` com o código de `origin/staging`, gravada em pasta
+temporária: 107.584 linhas, e lá estão os três tipos fora dos 14 cadastrados na tela —
+1322 `#HR - TEC - Instalação de Fibra / PROJETO DEZEMBRO` (1 linha), 1323
+`TEC - Instalação de Fibra / PROJETO DEZEMBRO` (16) e 1342
+`TEC-CORP-SERVICOS-INSTALACAO DE PONTO ADICIONAL` (6). Contagem no Voalle na mesma janela:
+1, 16 e 6. O seletor TIPO DE PROTOCOLO não tem lista: mostra os valores distintos da
+coluna (`05-relatorio-do-ano.spec.yaml`, filtro só `not_in null`). Um tipo novo aparece
+nele depois do próximo ciclo do grupo `medio` (30 min), SE tiver linha no recorte da página.
+
+**O furo era o ao vivo.** `buscaAoVivo` (`packages/ao-vivo/src/executor.ts`) costurava o
+SQL do catálogo carregado na subida, com os 14 chumbados na spec, e nunca chamava a
+reescrita. Toda página servida do SRD (`AO_VIVO_PAGINAS`; a Agendamento Field por padrão,
+e as do ano quando ligadas) ignorava a configuração.
+
+Correção: `ContextoAoVivo.tiposProtocoloAtivos`, montado em `contexto-ao-vivo.ts`, o único
+ponto por onde passam a API, o `filho-ao-vivo` e a geração dentro do refresh. A leitura
+vale 60 s (`fonteDeTiposAtivos`), pedidos simultâneos dividem a mesma leitura, e banco
+fora mantém a última lista boa em vez de voltar aos 14. `sqlsDoPedido` aplica a lista às
+queries gerais do fechamento de M e a costura do recorte por cima; nenhuma âncora de
+`ao-vivo.yaml` contém a lista, então a costura não quebra.
+
+**Continua fixo, de propósito ou por decisão pendente** (a reescrita só troca o conjunto
+EXATO dos 14):
+- `protocolos-auxiliares` (12 tipos: os 14 sem 279 e 1256), que alimenta Premiação e
+  Diário, e o poller dela em `realtime-poll.yaml` (sentinela e âncora da costura com a
+  mesma lista de 12). Um tipo novo NÃO entra nessas duas páginas. Seguir a configuração
+  exige definir a regra (configurada menos 279 e 1256?) e mexer na âncora do poller —
+  decisão do Erick.
+- Subconjuntos de negócio: troca de endereço (15, 1298, 1256), reincidência e retorno
+  prioritário, as listas de 11 tipos de alocação dentro da auxiliares e da produtividade.
+- Medidas por título: `# TOTAL MÊS ATIVO` é lista de EXCLUSÃO, então um tipo novo entra
+  na conta sozinho. As listas de INCLUSÃO da Premiação (`06-premiacao-instalacao.spec.yaml`)
+  não pegam tipo novo.
