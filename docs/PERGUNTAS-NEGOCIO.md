@@ -660,3 +660,38 @@ concentra nos primeiros dias de janeiro.
 > PBIP, que é read-only aqui (regra 1). Divergir de propósito exigiria o
 > `sql-override.yaml` que ainda não existe (item 3 da fila). Medido em
 > [ACHADOS](ACHADOS.md) #74.
+
+## 13. Relato padrão fora da lista: o "2.016" e o "INST.016" com espaço a mais
+
+**Quem respondeu:** a operação pediu, o Fabrício validou em 12/12/2026.
+**Decisão:** `divergencias.yaml` → `relato-padrao-2016-e-espacos`.
+
+**O pedido.** Protocolos fechados com o relato padrão "INST. 2.016 - IMPROD - ERRO
+BACKOFFICE" apareciam como **Inconclusivos** na Agendamento Field, e deveriam estar em
+**Improdutivas**. É o relato que o técnico usa quando vai ao local e não instala por erro
+de cadastro ou de endereço.
+
+**O que a medição achou** (relatos de 01/06 a 12/12/2026, mesmos filtros da
+`field-agenda`):
+
+| Relato | Desde | Relatos | Por que caía em branco |
+|---|---|---|---|
+| 2.016 INST - IMPRODUTIVO - ERRO BACKOFFICE | out/2026 | 33 | Não estava na lista do `ClassificacaoRelato` |
+| INST.016 - IMPROD - RESP AUSENTE/MENOR NO LOCAL | jul/2026 | 19 | Está na lista, mas no Voalle vem com dois espaços antes de "IMPROD" |
+
+**Decisão.** Incluir o 2.016 na lista e normalizar o texto do relato antes de procurar os
+códigos (`&nbsp;` e U+00A0 viram espaço; espaços repetidos colapsam). A busca continua no
+texto inteiro, como no Power BI.
+
+**Alternativa descartada:** classificar só pela 1ª linha do relato. Na mesma medição ela
+perderia cerca de 14 relatos em que a 1ª linha é um carimbo de data ("11/12/2026 -
+15:06") e o código vem depois, e passaria a classificar texto livre ("operacional pediu
+para dar improdutivo") como se fosse relato padrão.
+
+**Continua igual:** relato com o código digitado errado ("'- REL - PRODUTIVA…" sem o
+2.04, "2.04-REL-PRODUTIVA" sem espaço, "NST.005" sem o I) segue sem classificação — cerca
+de 8 em seis meses. É assunto de cadastro e treinamento, não da dash. Relato padrão novo
+continua precisando entrar na lista.
+
+**Diverge do Power BI:** o Power BI segue com a lista antiga e sem a normalização,
+então mostra esses 52 relatos sem classificação até ser ajustado também.

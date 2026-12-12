@@ -48,12 +48,63 @@ export interface RegraDoRelato {
 const REGRA = /CONTAINSSTRING\(\s*Texto\s*,\s*"([^"]+)"\s*\)\s*,\s*"([^"]+)"/g;
 
 /**
+ * Como o `Texto` da `ClassificacaoRelato` sai da coluna `Relato`:
+ * - `cru`: `VAR Texto = 'FIELD AGENDA'[Relato]` (a forma do PBIP);
+ * - `normalizado`: o mesmo texto com `&nbsp;` e o caractere U+00A0 trocados por espaço e
+ *   os espaços repetidos colapsados (`SUBSTITUTE` aninhado — o DAX não tem regex). Sem
+ *   isso, "INST.016 -  IMPROD …", digitado com dois espaços, nunca casava a regra
+ *   (demanda da operação, 12/12/2026: 19 relatos desde julho).
+ */
+export type TextoDoRelato = 'cru' | 'normalizado';
+
+/** A expressão DAX do `Texto` normalizado — a única forma, além da crua, que o gerador aceita. */
+export const TEXTO_NORMALIZADO_DAX =
+  `SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE('FIELD AGENDA'[Relato], "&nbsp;", " "), "\u00a0", " "), "  ", " "), "  ", " "), "  ", " "), "  ", " ")`;
+
+/** Tira o espaço FORA dos literais ('…' e "…"): reindentar o DAX não muda a forma. */
+function semEspacoForaDeAspas(dax: string): string {
+  let out = '';
+  let aspa: string | null = null;
+  for (const c of dax) {
+    if (aspa) {
+      out += c;
+      if (c === aspa) aspa = null;
+    } else if (c === '"' || c === "'") {
+      aspa = c;
+      out += c;
+    } else if (!/\s/.test(c)) {
+      out += c;
+    }
+  }
+  return out;
+}
+
+/** Qual forma de `Texto` a `ClassificacaoRelato` usa; `null` se nenhuma conhecida. */
+export function textoDoRelato(daxClassificacao: string): TextoDoRelato | null {
+  const m = /VAR\s+Texto\s*=\s*([\s\S]*?)\s+RETURN\b/.exec(daxClassificacao);
+  if (!m) return null;
+  const expr = semEspacoForaDeAspas(m[1]!);
+  if (expr === "'FIELD AGENDA'[Relato]") return 'cru';
+  if (expr === semEspacoForaDeAspas(TEXTO_NORMALIZADO_DAX)) return 'normalizado';
+  return null;
+}
+
+/**
+ * O `Texto` normalizado em SQL. O DAX colapsa em 4 passadas (sequências de até 16
+ * espaços viram 1); aqui o `regexp_replace` colapsa qualquer sequência — só diverge com
+ * 17 ou mais espaços seguidos dentro de um código de relato.
+ */
+function textoNormalizadoSql(coluna: string): string {
+  return `regexp_replace(replace(replace(${coluna}, '&nbsp;', ' '), chr(160), ' '), ' {2,}', ' ', 'g')`;
+}
+
+/**
  * As regras do relato, lidas das duas colunas DAX — na ordem do `SWITCH(TRUE())`, que é
  * a regra: a primeira que casa decide. Recusa se o DAX mudar de forma, em vez de gerar
  * SQL que já não corresponde ao modelo.
  */
 export function regrasDoRelato(daxClassificacao: string, daxCategoria: string): RegraDoRelato[] {
-  if (!/VAR\s+Texto\s*=\s*'FIELD AGENDA'\[Relato\]/.test(daxClassificacao) || !/SWITCH\s*\(\s*TRUE\s*\(\s*\)/.test(daxClassificacao)) {
+  if (textoDoRelato(daxClassificacao) === null || !/SWITCH\s*\(\s*TRUE\s*\(\s*\)/.test(daxClassificacao)) {
     throw new Error("ClassificacaoRelato mudou de forma (esperado VAR Texto = 'FIELD AGENDA'[Relato] e SWITCH(TRUE(), …)) — revise status-dia.ts");
   }
   const classificacoes = [...daxClassificacao.matchAll(REGRA)].map((m) => ({ trecho: m[1]!, classificacao: m[2]! }));
@@ -106,8 +157,15 @@ function casoDoRelato(model: SemanticModel, coluna: string, valorDa: (r: RegraDo
   const dax = (nome: string) => t?.columns.find((c) => c.name === nome)?.dax ?? '';
   const regras = regrasDoRelato(dax('ClassificacaoRelato'), dax('CategoriaProdutividade'));
   const valor = (v: string | null) => (v === null ? 'NULL' : `'${v.replace(/'/g, "''")}'`);
-  const casos = regras.map((r) => `WHEN ${contem(coluna, r.trecho)} THEN ${valor(valorDa(r))}`).join('\n            ');
-  const interno = `CASE\n            ${casos}\n            ELSE NULL END`;
+  // Com o texto normalizado, as regras comparam `n.t` — a normalização roda UMA vez por
+  // relato, numa subconsulta escalar, e não uma vez por regra. O pré-filtro continua no
+  // texto cru: "PROD" não tem espaço, então normalizar não muda quem passa nele.
+  const normalizado = textoDoRelato(dax('ClassificacaoRelato')) === 'normalizado';
+  const alvo = normalizado ? 'n.t' : coluna;
+  const casos = regras.map((r) => `WHEN ${contem(alvo, r.trecho)} THEN ${valor(valorDa(r))}`).join('\n            ');
+  const interno = normalizado
+    ? `(SELECT CASE\n            ${casos}\n            ELSE NULL END FROM (SELECT ${textoNormalizadoSql(coluna)} AS t) n)`
+    : `CASE\n            ${casos}\n            ELSE NULL END`;
   const preFiltro = regras.every((r) => r.trecho.toUpperCase().includes('PROD'));
   return preFiltro ? `CASE WHEN ${contem(coluna, 'PROD')} THEN (${interno}) END` : interno;
 }
