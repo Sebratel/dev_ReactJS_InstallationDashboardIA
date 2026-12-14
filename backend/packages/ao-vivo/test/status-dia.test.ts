@@ -18,7 +18,10 @@ import { leAgregadasAoVivo } from '../src/catalogo.ts';
 import { texto } from '../src/recorte.ts';
 import {
   categoriaDoRelatoSql,
+  classificacaoDoRelatoSql,
   regrasDoRelato,
+  TEXTO_NORMALIZADO_DAX,
+  textoDoRelato,
   sqlRelatosDoDia,
   statusProtocoloDiaAoVivo,
   type RelatoDoDia,
@@ -152,9 +155,11 @@ test('as regras do relato saem do DAX do modelo, na ordem, com a categoria de ca
   const t = model.table('FIELD AGENDA')!;
   const dax = (n: string) => t.columns.find((c) => c.name === n)!.dax!;
   const regras = regrasDoRelato(dax('ClassificacaoRelato'), dax('CategoriaProdutividade'));
-  assert.equal(regras.length, 38);
+  assert.equal(regras.length, 39);
   assert.equal(regras[0]!.categoria, 'Improdutiva', '2.015 - REL - IMPRODUTIVO');
-  assert.equal(regras[1]!.categoria, 'Produtiva', '2.04 - REL - PRODUTIVA');
+  assert.equal(regras[1]!.classificacao, '2.016 INST - IMPRODUTIVO - ERRO BACKOFFICE');
+  assert.equal(regras[1]!.categoria, 'Improdutiva', '2.016 - ERRO BACKOFFICE (demanda de 12/12/2026)');
+  assert.equal(regras[2]!.categoria, 'Produtiva', '2.04 - REL - PRODUTIVA');
   assert.ok(regras.every((r) => r.categoria !== null), 'toda classificação de hoje tem categoria');
 });
 
@@ -168,8 +173,25 @@ test('DAX com forma desconhecida recusa em vez de gerar SQL errado', () => {
 test('a categoria em SQL tem o pré-filtro e escapa o curinga do LIKE', () => {
   const sql = categoriaDoRelatoSql(model);
   assert.match(sql, /^CASE WHEN r\.description ILIKE '%PROD%' THEN/);
-  assert.equal(sql.match(/WHEN r\.description ILIKE/g)!.length, 39, '38 regras + o pré-filtro');
+  assert.equal(sql.match(/WHEN r\.description ILIKE/g)!.length, 1, 'o pré-filtro, no texto cru');
+  assert.equal(sql.match(/WHEN n\.t ILIKE/g)!.length, 39, '39 regras, no texto normalizado');
   assert.doesNotMatch(sql.replace(/\\_/g, ''), /ILIKE '%[^']*_[^']*%'/, 'sublinhado sem escape viraria curinga');
+});
+
+test('o Texto do relato é normalizado: &nbsp;, U+00A0 e espaços repetidos', () => {
+  const t = model.table('FIELD AGENDA')!;
+  assert.equal(textoDoRelato(t.columns.find((c) => c.name === 'ClassificacaoRelato')!.dax!), 'normalizado');
+  // A forma crua do PBIP continua aceita; reindentar não muda a forma; outra expressão recusa.
+  assert.equal(textoDoRelato("VAR Texto = 'FIELD AGENDA'[Relato] RETURN 1"), 'cru');
+  assert.equal(textoDoRelato(`VAR Texto =\n    ${TEXTO_NORMALIZADO_DAX.replace(/, /g, ',\n        ')}\nRETURN 1`), 'normalizado');
+  assert.equal(textoDoRelato("VAR Texto = LOWER('FIELD AGENDA'[Relato]) RETURN 1"), null);
+  // Em SQL a normalização roda uma vez por relato (subconsulta), e não uma por regra.
+  const sql = classificacaoDoRelatoSql(model);
+  assert.equal(sql.match(/regexp_replace\(/g)!.length, 1);
+  assert.ok(
+    sql.includes("FROM (SELECT regexp_replace(replace(replace(r.description, '&nbsp;', ' '), chr(160), ' '), ' {2,}', ' ', 'g') AS t) n)"),
+    'normalização em SQL diferente da esperada',
+  );
 });
 
 test('relatos-do-dia costura na field-agenda completa: contagem no SELECT, view aberta e GROUP BY', () => {

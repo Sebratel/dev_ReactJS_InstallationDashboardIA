@@ -310,10 +310,45 @@ function gemini(cfg: ConfigProvedorIa, fetchFn: typeof fetch): ProvedorIa {
   };
 }
 
+/** Padrões de chave conhecidos (OpenAI/Anthropic `sk-…`, Google `AIza…`), para o caso de
+ *  o erro ecoar uma chave que não é a cadastrada (proxy, servidor compatível). */
+const PADROES_DE_CHAVE = [/\bsk-[A-Za-z0-9_-]{8,}/g, /\bAIza[0-9A-Za-z_-]{20,}/g];
+
+/**
+ * Tira a chave de um texto de erro. A mensagem de erro do provedor vai INTEIRA para a tela
+ * de quem clicou em "Insights" (é `publico`, nem a produção esconde) e para o `ultimoTeste`
+ * do admin — e quem decide o que vem nela é o provedor, ou o proxy em `baseUrl`. Não dá
+ * para confiar que ninguém no caminho repete a chave: aqui ela é trocada antes de sair.
+ */
+export function semSegredo(texto: string, chave: string | null | undefined): string {
+  let limpo = String(texto ?? '');
+  const segredo = chave?.trim();
+  if (segredo && segredo.length >= 4) limpo = limpo.split(segredo).join('[chave oculta]');
+  for (const padrao of PADROES_DE_CHAVE) limpo = limpo.replace(padrao, '[chave oculta]');
+  return limpo;
+}
+
+/** Todo erro que sai de `conversar`/`modelos` passa por `semSegredo`. */
+function blindado(provedor: ProvedorIa, chave: string): ProvedorIa {
+  const limpa = (err: unknown): never => {
+    if (err instanceof Error) {
+      err.message = semSegredo(err.message, chave);
+      throw err;
+    }
+    throw new Error(semSegredo(String(err), chave));
+  };
+  return {
+    nome: provedor.nome,
+    conversar: (sistema, pergunta, opcoes) =>
+      provedor.conversar(sistema, pergunta, opcoes).catch(limpa),
+    modelos: () => provedor.modelos().catch(limpa),
+  };
+}
+
 export function construirProvedor(cfg: ConfigProvedorIa, fetchFn: typeof fetch = fetch): ProvedorIa {
-  if (cfg.tipo === 'anthropic') return anthropic(cfg, fetchFn);
-  if (cfg.tipo === 'openai') return openai(cfg, fetchFn);
-  if (cfg.tipo === 'gemini') return gemini(cfg, fetchFn);
+  if (cfg.tipo === 'anthropic') return blindado(anthropic(cfg, fetchFn), cfg.chave);
+  if (cfg.tipo === 'openai') return blindado(openai(cfg, fetchFn), cfg.chave);
+  if (cfg.tipo === 'gemini') return blindado(gemini(cfg, fetchFn), cfg.chave);
   throw new Error(`Provedor de IA desconhecido: ${String(cfg.tipo)}`);
 }
 

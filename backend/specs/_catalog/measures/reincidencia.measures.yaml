@@ -1,5 +1,8 @@
 # GERADO automaticamente por backend/tools/extractor a partir do PBIP.
 # NÃO editar à mão sem registrar em docs/SPEC-DRIVEN.md.
+# EDITADO À MÃO em 11/12/2026: Porcentagem, CASOS MÊS ATUAL (MTD) e MANUTENÇÕES
+# ÚLTIMOS 30 DIAS seguem o "INST - Relatório Instalação Gerencial", não o PBIP
+# (pedido da gerência). Ver docs/SPEC-DRIVEN.md e ACHADOS #279.
 spec: measures
 table: "REINCIDÊNCIA"
 id: reincidencia
@@ -7,7 +10,18 @@ measures:
 - name: Porcentagem
   format: "0.00%;-0.00%;0.00%"
   display_folder: null
-  dax: "DIVIDE([CONTAGEM REINCIDENCIA], [CONTAGEM INSTALADO FIBRA])"
+  dax: |-
+    DIVIDE(
+        [CONTAGEM REINCIDENCIA],
+        CALCULATE(
+            DISTINCTCOUNT('PROTOCOLOS GERAL'[SOLICITACAO]),
+            'PROTOCOLOS GERAL'[TIPO DE PROTOCOLO] IN {
+                "TEC - Instalação de Fibra",
+                "#HR - TEC - Instalação de Fibra",
+                "TEC - Instalação de Fibra – CORPORATIVO"
+            }
+        )
+    )
 - name: CONTAGEM REINCIDENCIA
   format: "0"
   display_folder: null
@@ -22,9 +36,9 @@ measures:
     CALCULATE(
         COUNTROWS('REINCIDÊNCIA'),
         FILTER(
-            ALL('REINCIDÊNCIA'[data_suporte]),
-            'REINCIDÊNCIA'[data_suporte] >= InicioMes
-                && 'REINCIDÊNCIA'[data_suporte] <= Hoje
+            ALL('REINCIDÊNCIA'[data_instalacao]),
+            'REINCIDÊNCIA'[data_instalacao] >= InicioMes
+                && 'REINCIDÊNCIA'[data_instalacao] <= Hoje
         )
     )
 - name: "% CASOS MÊS ATUAL"
@@ -44,9 +58,9 @@ measures:
     CALCULATE(
         COUNTROWS('REINCIDÊNCIA'),
         FILTER(
-            ALL('REINCIDÊNCIA'[data_suporte]),
-            'REINCIDÊNCIA'[data_suporte] >= Hoje - 30
-                && 'REINCIDÊNCIA'[data_suporte] <= Hoje
+            ALL('REINCIDÊNCIA'[data_instalacao]),
+            'REINCIDÊNCIA'[data_instalacao] >= Hoje - 30
+                && 'REINCIDÊNCIA'[data_instalacao] <= Hoje
         )
     )
 - name: "% MANUTENÇÕES / INSTALAÇÕES (30D)"

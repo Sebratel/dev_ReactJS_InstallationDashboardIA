@@ -18066,3 +18066,153 @@ contra o snapshot de verdade.
 E o corolário prático: **uma falha de teste vista uma vez não é "instável" até se provar
 que é.** Três vezes nesta sessão eu chamei de instável algo que tinha nome, teto e motivo
 — bastou repetir com a saída inteira salva e olhar a duração ao lado do nome.
+
+## #279 — Manutenção Inicial passa a seguir o Power BI Gerencial; o D-23 era comparação com o relatório errado (11/12)
+
+Reteste do Fabrício (QA, 11/12): "causa do D-23 confirmada no Power Query do Gerencial — o
+passo Data Inserida usa `data_instalacao`, o painel usa `data_suporte`". Medido antes de
+mexer, só com contagens, nos três modelos publicados (DAX de leitura pela Execute Queries):
+
+| Modelo | `REINCIDÊNCIA[Data]` vem de | MTD | 30 dias | Porcentagem |
+|---|---|---|---|---|
+| INST - Relatório Instalação | `data_suporte` (1.972 de 1.972) | 45 | 164 | 1.972 / 37.775 |
+| INST - Relatório Instalação **Gerencial** | `data_instalacao` (1.972 de 1.972) | 16 | 97 | 1.972 / 40.100 |
+| INST - Relatório Instalação Gerencial v1 | `data_suporte`; refresh falhou em 20/11 | — | — | — |
+
+O painel estava fiel ao relatório que o `CLAUDE.md` manda seguir; os números do roteiro
+(16 no mês, ~95 em 30 dias) são do Gerencial. **Decisão do Erick, 11/12: a Manutenção
+Inicial segue o Gerencial** — pedido da gerência. Só esta tela muda; as medidas e a coluna
+`Data` não são lidas por nenhuma outra página.
+
+O Power Query e o DAX do Gerencial não saem pela API (`INFO.PARTITIONS` e a expressão em
+`INFO.VIEW.MEASURES` pedem administrador). O M veio do print do Erick; o DAX foi deduzido
+por comportamento, com candidatas rodadas no próprio modelo:
+
+- `CASOS MÊS ATUAL (MTD)` e `MANUTENÇÕES ÚLTIMOS 30 DIAS` = as mesmas fórmulas trocando
+  `data_suporte` por `data_instalacao` (16 e 97, exatos).
+- `Porcentagem` = `[CONTAGEM REINCIDENCIA]` sobre `DISTINCTCOUNT(SOLICITACAO)` dos 3 tipos
+  de fibra (`TEC - Instalação de Fibra`, `#HR - TEC - Instalação de Fibra`,
+  `TEC - Instalação de Fibra – CORPORATIVO`) = 40.100, exato. O filtro de tipo SUBSTITUI o
+  da página: com `TIPO DE PROTOCOLO = "TEC - Troca de Endereço"` o Gerencial devolve o
+  mesmo valor e o Relatório Instalação devolve vazio — por isso é predicado de `CALCULATE`,
+  não `FILTER('PROTOCOLOS GERAL', …)`. O `[CONTAGEM INSTALADO FIBRA]` do Gerencial não
+  mudou (37.777); só o `Porcentagem` deixou de usá-lo.
+
+**Prova no mesmo instante** (20:37 UTC): o SQL da `reincidencia` contra o banco, agrupado
+pelo mês de `data_instalacao`, contra `REINCIDÊNCIA[Data]` do Gerencial. MTD 16 × 16,
+30 dias 97 × 97, e todos os meses de dez/2025 a dez/2026 iguais, menos novembro (137 × 139):
+a deriva de 2 linhas do `rn = 1` já descrita no #256.
+
+O que fica igual: o filtro DATA MANUTENÇÃO e o filtro de abertura (`filtros-padrao.ts`,
+`data_suporte` com escopo `ano`) seguem na data da manutenção — nada indica que o
+Gerencial mudou o slicer. O que muda na tela: o filtro DATA INSTALADO e o gráfico
+MANUTENÇÃO INICIAL POR MÊS passam a cortar pela instalação, via `Data` → `CALENDARIO
+INSTALADO`; as 51 linhas instaladas em dez/2025 ficam fora do calendário, como no Gerencial.
+
+Um `npm run extract` desfaz as duas specs; `validate/test/reincidencia-gerencial-spec.test.ts`
+reprova nesse dia. O gabarito de `paridade/manutencao-inicial.yaml` (11/08) é do Relatório
+Instalação e venceu para estes cards; refazer contra o Gerencial.
+
+## #280 — Tipos de protocolo configurados chegavam ao snapshot, mas não ao ao vivo (11/12)
+
+Pergunta do Erick: "adicionar tipo em Configurações → Tipos de protocolo não reflete nos
+filtros, fica chumbado?". Medido antes de mexer.
+
+**O refresh já reflete.** `materializa` (`backend/tools/snapshot/src/index.ts`) lê
+`DB_InstallationDashboard.protocol_types` a cada carga e reescreve a lista dos 14 nas
+três queries gerais (`protocolos-geral`, `protocolos-tipo`, `protocolos-produtividade`).
+Carga de prova da `protocolos-geral` com o código de `origin/staging`, gravada em pasta
+temporária: 107.584 linhas, e lá estão os três tipos fora dos 14 cadastrados na tela —
+1322 `#HR - TEC - Instalação de Fibra / PROJETO DEZEMBRO` (1 linha), 1323
+`TEC - Instalação de Fibra / PROJETO DEZEMBRO` (16) e 1342
+`TEC-CORP-SERVICOS-INSTALACAO DE PONTO ADICIONAL` (6). Contagem no Voalle na mesma janela:
+1, 16 e 6. O seletor TIPO DE PROTOCOLO não tem lista: mostra os valores distintos da
+coluna (`05-relatorio-do-ano.spec.yaml`, filtro só `not_in null`). Um tipo novo aparece
+nele depois do próximo ciclo do grupo `medio` (30 min), SE tiver linha no recorte da página.
+
+**O furo era o ao vivo.** `buscaAoVivo` (`packages/ao-vivo/src/executor.ts`) costurava o
+SQL do catálogo carregado na subida, com os 14 chumbados na spec, e nunca chamava a
+reescrita. Toda página servida do SRD (`AO_VIVO_PAGINAS`; a Agendamento Field por padrão,
+e as do ano quando ligadas) ignorava a configuração.
+
+Correção: `ContextoAoVivo.tiposProtocoloAtivos`, montado em `contexto-ao-vivo.ts`, o único
+ponto por onde passam a API, o `filho-ao-vivo` e a geração dentro do refresh. A leitura
+vale 60 s (`fonteDeTiposAtivos`), pedidos simultâneos dividem a mesma leitura, e banco
+fora mantém a última lista boa em vez de voltar aos 14. `sqlsDoPedido` aplica a lista às
+queries gerais do fechamento de M e a costura do recorte por cima; nenhuma âncora de
+`ao-vivo.yaml` contém a lista, então a costura não quebra.
+
+**Continua fixo, de propósito ou por decisão pendente** (a reescrita só troca o conjunto
+EXATO dos 14):
+- `protocolos-auxiliares` (12 tipos: os 14 sem 279 e 1256), que alimenta Premiação e
+  Diário, e o poller dela em `realtime-poll.yaml` (sentinela e âncora da costura com a
+  mesma lista de 12). Um tipo novo NÃO entra nessas duas páginas. Seguir a configuração
+  exige definir a regra (configurada menos 279 e 1256?) e mexer na âncora do poller —
+  decisão do Erick.
+- Subconjuntos de negócio: troca de endereço (15, 1298, 1256), reincidência e retorno
+  prioritário, as listas de 11 tipos de alocação dentro da auxiliares e da produtividade.
+- Medidas por título: `# TOTAL MÊS ATIVO` é lista de EXCLUSÃO, então um tipo novo entra
+  na conta sozinho. As listas de INCLUSÃO da Premiação (`06-premiacao-instalacao.spec.yaml`)
+  não pegam tipo novo.
+
+## #281 — O tipo novo aparecia como "Não Instalado": a alocação de patrimônio tinha lista própria (14/12)
+
+Depois do #280 o Erick viu os tipos novos só na Protocolos Detalhados. Medido no snapshot do
+localhost (ciclo `medio` de 14/12 08:27, o primeiro completo desde 02/12 — o notebook
+suspendeu duas vezes na sexta e interrompeu a carga): as 23 linhas dos tipos 1322, 1323 e
+1342 estavam na PROTOCOLOS GERAL, todas com `DATA INSTALAÇÃO` vazia. A Protocolos
+Detalhados corta por DATA CRIADO; as páginas de instalação, pela instalação.
+
+`DATA INSTALAÇÃO` (calculada) é `DATA ALOCAÇÃO` para tudo que não é troca nem migração, e a
+`DATA ALOCAÇÃO` vem da `alocacao-patrimonio`, que filtra por uma cadeia de `it.id = '…' or`
+com 11 tipos. No Voalle, na janela: 14 solicitações do 1323 e 5 do 1342 têm equipamento
+alocado — instaladas, e descartadas pela lista. Nenhuma solicitação mistura tipo novo com
+tipo já listado, então acrescentar os novos não muda linha que já existe. A
+`protocolos-produtividade` repete a mesma lista de 11 na CTE `alocacao` (vira a
+`DATA FINAL` do Diário e da Premiação).
+
+Correção, só ACRESCENTANDO os tipos novos (ativos fora dos 14), e SQL idêntico sem eles:
+- `alocacao-patrimonio`: `acrescentaTiposNovosNaAlocacao`, pela âncora `it.id = '1015')`
+  (teste cobra que ela existe uma vez); entra em `QUERIES_COM_TIPOS_DINAMICOS`;
+- a lista de 11 dentro da produtividade: `aplicaTiposProtocoloNoSql` reconhece o conjunto;
+- `aplicaTiposNaQuery` escolhe a regra por query, no refresh e no ao vivo.
+
+Prova, carga real da `protocolos-geral` em pasta temporária: antes, 0 das 23 linhas com data
+de alocação; depois, 14 do PROJETO DEZEMBRO e 5 do PONTO ADICIONAL — os números do Voalle.
+O tempo real da alocação (`realtime-poll.yaml`) ancora em outra linha e segue com a lista
+da spec: o tipo novo chega pelo refresh, não pelo poller. Não mexido, de propósito: a
+`protocolos-auxiliares`, a lista de 12 dos auxiliares na produtividade, reincidência,
+retorno e as medidas.
+
+## #282 — Mensagem de erro levava a chave da IA e o mapa dos bancos para a tela (14/12)
+
+Pergunta do Erick: "se der erro, expõe a chave?". Os `ErroDe*` das lojas são `publico` —
+`corpoPublico` NÃO os troca por texto genérico nem em produção — e vários eram montados
+com a mensagem crua de outro erro. Medido, com teste que REPROVA no código anterior:
+
+| Onde | Quem recebia | O que podia vazar |
+|---|---|---|
+| erro do provedor de IA (`insights.ts`, `loja-ia.ts`) | quem clicava em "Insights"; `ultimoTeste` do admin | **a chave da IA**, se um proxy em `baseUrl` repete o cabeçalho no corpo do erro |
+| `loja-metas-maria.ts` (4) | quem tem a aba Metas | usuário, IP e porta do MariaDB |
+| `loja-tipos-protocolo-maria.ts`, `le()`/`leAtivos()` | `GET /api/tipos-protocolo/ativos`: QUALQUER pessoa logada e scripts com o token | idem |
+| idem, gravações (5) | admin | idem |
+| catálogo `incident_types` do Voalle | admin | host/porta do PostgreSQL do ERP e o usuário |
+
+Senha de banco nenhuma (os drivers não a imprimem), mas é o mapa da rede interna — o
+defeito de 13/10 (`/api/saude`) por outra porta.
+
+Correção:
+- `semSegredo` em `provedor.ts`: todo erro de `conversar`/`modelos` sai com a chave
+  cadastrada e qualquer `sk-…`/`AIza…` trocados por `[chave oculta]`. O texto útil (cota,
+  modelo inexistente) continua. Teste: `ia-segredo.test.ts`.
+- `erro-de-infra.ts` (`mensagemDeInfra`): erro de banco/Voalle vira frase + `ref` na tela;
+  o detalhe vai só para o log, com a mesma `ref`. Teste: `erro-de-infra.test.ts`, com uma
+  GUARDA estática que reprova qualquer `ErroDe*` montado com `.message` (exceções
+  declaradas: os dois erros do provedor de IA, que já passam por `semSegredo`).
+
+Conferido e sem achado: resposta com segredo (estado da IA só traz `••••1234`), log com
+token/senha em `backend/api/src`, Docker com `NODE_ENV: production` fixado nos dois serviços.
+
+**Em aberto, não mexido:** `npm start` herda `NODE_ENV=development` do `.env` (nota em
+`tools/subir/src/index.ts`), e fora de produção `corpoPublico` não esconde NENHUM erro — o
+500 cru (SQL, caminho) vai ao navegador. Inofensivo enquanto só o Erick abre o localhost.

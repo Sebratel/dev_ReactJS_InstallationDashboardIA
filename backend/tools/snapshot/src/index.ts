@@ -107,7 +107,7 @@ import {
 } from '../../../packages/snapshot/src/tabelas-calculadas.ts';
 import { CODIGO_FALHA_TRANSITORIA, ehFalhaTransitoria, resumoDoErro } from '../../../packages/snapshot/src/erro.ts';
 import {
-  aplicaTiposProtocoloNoSql,
+  aplicaTiposNaQuery,
   buscaTiposProtocoloAtivosMaria,
   configMariaTiposDoEnv,
   QUERIES_COM_TIPOS_DINAMICOS,
@@ -601,7 +601,8 @@ async function materializa(qOriginal: ResolvedQuery, saida: string): Promise<Res
   const avisos: string[] = [];
 
   // Aplica a lista dinâmica de `DB_InstallationDashboard.protocol_types` nas queries
-  // gerais (`protocolos-geral`, `protocolos-tipo`, `protocolos-produtividade`) — tanto na
+  // gerais (`protocolos-geral`, `protocolos-tipo`, `protocolos-produtividade`) e os tipos
+  // novos na alocação (`alocacao-patrimonio`, de onde sai a DATA INSTALAÇÃO) — tanto na
   // própria query quanto nas dependências dela no registry (ex.: `backlog-agendado-futuro`
   // depende de `protocolos-tipo`). Acontece ANTES de `planejaBusca` e `historico-congelado`
   // para que o `shaDoSql` invalide o histórico automaticamente quando a lista mudar.
@@ -613,7 +614,7 @@ async function materializa(qOriginal: ResolvedQuery, saida: string): Promise<Res
       for (const idDin of QUERIES_COM_TIPOS_DINAMICOS) {
         const entrada = registry.queries.get(idDin);
         if (!entrada?.sql) continue;
-        const sqlNovo = aplicaTiposProtocoloNoSql(entrada.sql, idsAtivos);
+        const sqlNovo = aplicaTiposNaQuery(idDin, entrada.sql, idsAtivos);
         if (sqlNovo !== entrada.sql) {
           const atualizada = { ...entrada, sql: sqlNovo };
           registry.queries.set(idDin, atualizada);

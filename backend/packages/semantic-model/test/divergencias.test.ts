@@ -106,7 +106,13 @@ test('as divergências declaradas em backend/specs/ aplicam ao modelo real', asy
   const model = SemanticModel.fromSpecsDir('backend/specs');
 
   const ids = model.divergencias.map((a) => a.divergencia.id).sort();
-  assert.deepEqual(ids, ['peso-criado-domingo', 'peso-instalado-fim-de-semana']);
+  assert.deepEqual(ids, ['peso-criado-domingo', 'peso-instalado-fim-de-semana', 'relato-padrao-2016-e-espacos']);
+
+  // Relato padrão (12/12/2026): o 2.016 entra na lista e o texto é normalizado antes da
+  // busca. O efeito em linhas está em snapshot/test/relato-padrao.test.ts.
+  const relato = model.column('FIELD AGENDA', 'ClassificacaoRelato')!.dax!;
+  assert.match(relato, /CONTAINSSTRING\(Texto, "2\.016 INST - IMPRODUTIVO - ERRO BACKOFFICE"\)/);
+  assert.match(relato, /SUBSTITUTE\('FIELD AGENDA'\[Relato\], "&nbsp;", " "\)/);
 
   // A régua revista em 09/11/2026: sábado 1, domingo 0, feriado 0 (tabela FERIADOS e
   // o 20/11), igual nas duas tabelas.

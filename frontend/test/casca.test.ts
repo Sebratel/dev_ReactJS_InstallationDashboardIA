@@ -273,6 +273,20 @@ test('a fronteira em que o piso passa a vencer fica em ~801px de janela', () => 
 
 /* ================================================================ o que sobrou */
 
+/**
+ * O teto dos testes que VARREM O DISCO — os dois abaixo e o de módulo órfão.
+ *
+ * Eles leem árvores inteiras de arquivos, e por isso dependem de quanto a máquina tem
+ * de folga, não só do tamanho do código. Com os 5 s padrão do Vitest os dois já
+ * estouraram: o de módulo órfão em 01/12/2026 (5021 ms, logo depois de `src` ganhar mais
+ * um arquivo) e o de imagem em 11/12/2026, numa máquina com 322 MB de RAM livre de 16 GB.
+ *
+ * O teto é **guarda contra travamento, não medida de desempenho** — ver ACHADOS #278.
+ * Quem mede desempenho aqui são as sondas (`npm run probe:*`). Se um dia 60 s não
+ * bastarem, o conserto é a varredura, não o número.
+ */
+const TETO_DA_VARREDURA_MS = 60_000;
+
 test('nenhuma imagem aponta para arquivo que não é servido', () => {
   // `<img src="/assets/logo-sebratel-circular.png">` deu 404 em toda carga por dias:
   // não quebra build, não vira erro de JS, só um ícone quebrado ao lado da marca.
@@ -288,7 +302,7 @@ test('nenhuma imagem aponta para arquivo que não é servido', () => {
       );
     }
   }
-});
+}, TETO_DA_VARREDURA_MS);
 
 test('a barra lateral não deixou restos', () => {
   // Ela saiu em 27/08/2026. CSS órfão descreve um layout que ninguém pode abrir, e
@@ -323,13 +337,9 @@ test('a barra lateral não deixou restos', () => {
  *
  * **Mas ele também pode falhar por TEMPO, e aí é outra conversa.** A busca é O(n²) de
  * propósito — cada arquivo procurado dentro do texto de todos os outros —, então cada
- * módulo novo em `src` a deixa um pouco mais lenta. Com os 5 s padrão do Vitest ela
- * passou a estourar na suíte inteira (01/12/2026: 5021 ms, logo depois de `src` ganhar
- * mais um arquivo). O teto abaixo é guarda contra travamento, não medida de desempenho;
- * o dia em que ele não bastar, o conserto é tornar a busca linear, não subir de novo.
+ * módulo novo em `src` a deixa um pouco mais lenta. Daí o `TETO_DA_VARREDURA_MS` que
+ * ele compartilha com os outros testes de varredura, declarado lá em cima.
  */
-const TETO_DA_VARREDURA_MS = 60_000;
-
 test('nenhum módulo de frontend/src ficou sem importador', () => {
   const raiz = path.join(web, 'src');
 

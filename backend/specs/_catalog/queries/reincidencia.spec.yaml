@@ -1,5 +1,7 @@
 # GERADO automaticamente por backend/tools/extractor a partir do PBIP.
 # NÃO editar à mão sem registrar em docs/SPEC-DRIVEN.md.
+# EDITADO À MÃO em 11/12/2026: o passo "Data Inserida" usa data_instalacao, como o
+# "INST - Relatório Instalação Gerencial" (pedido da gerência, ACHADOS #279).
 id: reincidencia
 name: "REINCIDÊNCIA"
 origin: "table:REINCIDÊNCIA"
@@ -116,7 +118,7 @@ m_expression: |-
       #"Consultas Mescladas" = Table.NestedJoin(#"Colunas Removidas", {"Protocolo Instalação"}, #"ALOCAÇÃO PATRIMONIO", {"N°PROTOCOLO"}, "ALOCAÇÃO PATRIMONIO", JoinKind.LeftOuter),
       #"ALOCAÇÃO PATRIMONIO Expandido" = Table.ExpandTableColumn(#"Consultas Mescladas", "ALOCAÇÃO PATRIMONIO", {"ALOCADO POR:", "POSIÇÃO"}, {"ALOCAÇÃO PATRIMONIO.ALOCADO POR:", "ALOCAÇÃO PATRIMONIO.POSIÇÃO"}),
       #"Duplicatas Removidas" = Table.Distinct(#"ALOCAÇÃO PATRIMONIO Expandido", {"Protocolo Instalação"}),
-      #"Data Inserida" = Table.AddColumn(#"Duplicatas Removidas", "Data", each DateTime.Date([data_suporte]), type date),
+      #"Data Inserida" = Table.AddColumn(#"Duplicatas Removidas", "Data", each DateTime.Date([data_instalacao]), type date),
       #"Linhas Classificadas" = Table.Sort(#"Data Inserida",{{"data_suporte", Order.Descending}}),
       #"Linhas Filtradas1" = Table.SelectRows(#"Linhas Classificadas", each true)
   in
