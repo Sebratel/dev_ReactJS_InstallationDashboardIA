@@ -99,3 +99,78 @@ divergencias:
 # medida incoerente, porque o domingo passaria a pesar no divisor e continuaria fora
 # do dividendo — a média cairia por um motivo que ninguém pediu. As duas pontas têm de
 # mudar juntas, e isso é uma decisão sobre o número que a operação vê todo dia.
+
+  - id: relato-padrao-2016-e-espacos
+    tipo: coluna
+    tabela: FIELD AGENDA
+    objeto: ClassificacaoRelato
+    pergunta: PERGUNTAS-NEGOCIO#13
+    decidido: '2026-12-12'
+    porque: >
+      Demanda da operação, validada pelo Fabrício em 12/12/2026. Dois relatos padrão
+      caíam em BLANK e o protocolo do dia ia para "Inconclusivo" em vez de
+      "Improdutivo": (1) "2.016 INST - IMPRODUTIVO - ERRO BACKOFFICE", cadastrado no
+      Voalle em out/2026 e ausente da lista do Power BI — 33 relatos de out a 12/12;
+      (2) "INST.016 - IMPROD - RESP AUSENTE/MENOR NO LOCAL", que ESTÁ na lista, mas no
+      Voalle vem digitado com dois espaços antes de "IMPROD" e nunca casava — 19
+      relatos desde jul/2026. A correção inclui o 2.016 e normaliza o texto antes de
+      procurar os códigos: "&nbsp;" e o caractere U+00A0 (o segundo SUBSTITUTE tem esse
+      caractere entre as aspas, invisível) viram espaço, e 4 passadas colapsam espaços
+      repetidos. Continua procurando no texto inteiro, como o Power BI: medido de
+      jun a dez/2026, classificar só pela 1ª linha perderia ~14 relatos em que a 1ª
+      linha é um carimbo de data e passaria a classificar texto livre. A versão SQL
+      (ao vivo) é gerada destas mesmas regras em ao-vivo/src/status-dia.ts.
+    original_sha: 105958d18899ca37
+    dax: |
+      VAR Texto =
+          SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(
+              SUBSTITUTE(SUBSTITUTE('FIELD AGENDA'[Relato], "&nbsp;", " "), " ", " "),
+          "  ", " "), "  ", " "), "  ", " "), "  ", " ")
+      RETURN
+      SWITCH(
+          TRUE(),
+          CONTAINSSTRING(Texto, "2.015 - REL - IMPRODUTIVO - Fechamento de Instalação de Fibra"), "2.015 - REL - IMPRODUTIVO - Fechamento de Instalação de Fibra",
+          CONTAINSSTRING(Texto, "2.016 INST - IMPRODUTIVO - ERRO BACKOFFICE"), "2.016 INST - IMPRODUTIVO - ERRO BACKOFFICE",
+          CONTAINSSTRING(Texto, "2.04 - REL - PRODUTIVA - Fechamento de Instalação de Fibra"), "2.04 - REL - PRODUTIVA - Fechamento de Instalação de Fibra",
+
+          CONTAINSSTRING(Texto, "INST.001 - IMPROD - INVIABILIDADE INFRA CLIENTE"), "INST.001 - IMPROD - INVIABILIDADE INFRA CLIENTE",
+          CONTAINSSTRING(Texto, "INST.002 - IMPROD - CLI CANCELA AGENDA (SEM VISITA)"), "INST.002 - IMPROD - CLI CANCELA AGENDA (SEM VISITA)",
+          CONTAINSSTRING(Texto, "INST.003 - IMPROD - CLI CANCELA AGENDA (COM VISITA)"), "INST.003 - IMPROD - CLI CANCELA AGENDA (COM VISITA)",
+          CONTAINSSTRING(Texto, "INST.004 - IMPROD - REAGENDA POR CHUVA (SEM VISITA)"), "INST.004 - IMPROD - REAGENDA POR CHUVA (SEM VISITA)",
+          CONTAINSSTRING(Texto, "INST.005 - IMPROD - REAGENDA POR CHUVA (COM VISITA)"), "INST.005 - IMPROD - REAGENDA POR CHUVA (COM VISITA)",
+          CONTAINSSTRING(Texto, "INST.006 - IMPROD - CLI SOL REAGENDAMENTO"), "INST.006 - IMPROD - CLI SOL REAGENDAMENTO",
+          CONTAINSSTRING(Texto, "INST.007 - IMPROD - ERRO DO OPERACIONAL (SEM VISITA)"), "INST.007 - IMPROD - ERRO DO OPERACIONAL (SEM VISITA)",
+          CONTAINSSTRING(Texto, "INST.008 - IMPROD - ERRO COMERCIAL (SEM VISITA)"), "INST.008 - IMPROD - ERRO COMERCIAL (SEM VISITA)",
+          CONTAINSSTRING(Texto, "INST.009 - IMPROD - ERRO COMERCIAL (COM VISITA)"), "INST.009 - IMPROD - ERRO COMERCIAL (COM VISITA)",
+          CONTAINSSTRING(Texto, "INST.010 - IMPROD - REAGENDADO PELO TÉCNICO"), "INST.010 - IMPROD - REAGENDADO PELO TÉCNICO",
+          CONTAINSSTRING(Texto, "INST.011 - IMPROD - INVIABILIDADE TÉCNICA – INST"), "INST.011 - IMPROD - INVIABILIDADE TÉCNICA – INST",
+          CONTAINSSTRING(Texto, "INST.012 - IMPROD - INVIÁVEL - CLI FORA DA ÁREA"), "INST.012 - IMPROD - INVIÁVEL - CLI FORA DA ÁREA",
+          CONTAINSSTRING(Texto, "INST.013 - IMPROD - INVIÁVEL - INTERNA DO CLI"), "INST.013 - IMPROD - INVIÁVEL - INTERNA DO CLI",
+          CONTAINSSTRING(Texto, "INST.014 - IMPROD - REAGENDADO PELO TÉCNICO (SEM VISITA)"), "INST.014 - IMPROD - REAGENDADO PELO TÉCNICO (SEM VISITA)",
+          CONTAINSSTRING(Texto, "INST.015 - IMPROD - INVIÁVEL - CTO SEM PORTA LIVRE"), "INST.015 - IMPROD - INVIÁVEL - CTO SEM PORTA LIVRE",
+          CONTAINSSTRING(Texto, "INST.016 - IMPROD - RESP AUSENTE/MENOR NO LOCAL"), "INST.016 - IMPROD - RESP AUSENTE/MENOR NO LOCAL",
+          CONTAINSSTRING(Texto, "INST.017 - IMPROD - ERRO OPERACIONAL"), "INST.017 - IMPROD - ERRO OPERACIONAL",
+          CONTAINSSTRING(Texto, "INST.018 - IMPROD - PEDÊNCIA ÁREA DE RISCO"), "INST.018 - IMPROD - PEDÊNCIA ÁREA DE RISCO",
+          CONTAINSSTRING(Texto, "INST.019 - IMPROD - SST - RISCO"), "INST.019 - IMPROD - SST - RISCO",
+          CONTAINSSTRING(Texto, "INST.020 - IMPROD - CLI SOLICITA CANCELAR CONTRATAÇÃO"), "INST.020 - IMPROD - CLI SOLICITA CANCELAR CONTRATAÇÃO",
+          CONTAINSSTRING(Texto, "INST.021 - IMPROD - ACESSO NEGADO"), "INST.021 - IMPROD - ACESSO NEGADO",
+
+          CONTAINSSTRING(Texto, "MAN.001 - IMPROD - AGUARDANDO RETORNO INFRA"), "MAN.001 - IMPROD - AGUARDANDO RETORNO INFRA",
+          CONTAINSSTRING(Texto, "MAN.002 - IMPROD - REAGENDA CLI (COM VISITA)"), "MAN.002 - IMPROD - REAGENDA CLI (COM VISITA)",
+          CONTAINSSTRING(Texto, "MAN.003 - IMPROD - REAGENDA CLI (SEM VISITA)"), "MAN.003 - IMPROD - REAGENDA CLI (SEM VISITA)",
+          CONTAINSSTRING(Texto, "MAN.004 - IMPROD - REAGENDA POR CHUVA (COM VISITA) - MAN"), "MAN.004 - IMPROD - REAGENDA POR CHUVA (COM VISITA) - MAN",
+          CONTAINSSTRING(Texto, "MAN.005 - IMPROD - REAGENDA POR CHUVA (SEM VISITA) - MAN"), "MAN.005 - IMPROD - REAGENDA POR CHUVA (SEM VISITA) - MAN",
+          CONTAINSSTRING(Texto, "MAN.006 - IMPROD - REAGENDADO PELO TÉCNICO (COM VISITA)"), "MAN.006 - IMPROD - REAGENDADO PELO TÉCNICO (COM VISITA)",
+          CONTAINSSTRING(Texto, "MAN.007 - IMPROD - REAGENDADO PELO TÉCNICO (SEM VISITA) - MAN"), "MAN.007 - IMPROD - REAGENDADO PELO TÉCNICO (SEM VISITA) - MAN",
+          CONTAINSSTRING(Texto, "MAN.008 - IMPROD - CLI AUSENTE/SEM CONTATO"), "MAN.008 - IMPROD - CLI AUSENTE/SEM CONTATO",
+          CONTAINSSTRING(Texto, "MAN.009 - IMPROD - CANCELA A PEDIDO DO CLIENTE"), "MAN.009 - IMPROD - CANCELA A PEDIDO DO CLIENTE",
+          CONTAINSSTRING(Texto, "MAN.010 - IMPROD - PENDÊNCIA DE ENDEREÇO"), "MAN.010 - IMPROD - PENDÊNCIA DE ENDEREÇO",
+          CONTAINSSTRING(Texto, "MAN.011 - IMPROD - INVIABILIDADE NO CLIENTE"), "MAN.011 - IMPROD - INVIABILIDADE NO CLIENTE",
+          CONTAINSSTRING(Texto, "MAN.012 - IMPROD - INVIABILIDADE TÉCNICA - MAN"), "MAN.012 - IMPROD - INVIABILIDADE TÉCNICA - MAN",
+          CONTAINSSTRING(Texto, "MAN.013 - IMPROD - NÃO FOI PARA CX DO TÉCNICO"), "MAN.013 - IMPROD - NÃO FOI PARA CX DO TÉCNICO",
+
+          CONTAINSSTRING(Texto, "OPER.001 - IMPROD – OPERACIONAL NÃO COLOCOU NA CAIXA DO TÉCNICO"), "OPER.001 - IMPROD – OPERACIONAL NÃO COLOCOU NA CAIXA DO TÉCNICO",
+          CONTAINSSTRING(Texto, "OPER.002 - IMPROD – ERRO DO BACKOFFICE (SEM VISITA)"), "OPER.002 - IMPROD – ERRO DO BACKOFFICE (SEM VISITA)",
+
+          BLANK()
+      )
