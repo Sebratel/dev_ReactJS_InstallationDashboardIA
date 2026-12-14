@@ -25,12 +25,62 @@ export const IDS_GERAIS_PADRAO: readonly number[] = [
 
 const CHAVE_PADRAO = IDS_GERAIS_PADRAO.join(',');
 
+/**
+ * Os 11 tipos da ALOCAÇÃO DE PATRIMÔNIO (os 14 sem 268, 1160 e 1256): a lista de
+ * `alocacao-patrimonio` e a da CTE `alocacao` da `protocolos-produtividade`. Delas sai a
+ * data em que o equipamento saiu, que é a `DATA INSTALAÇÃO` da PROTOCOLOS GERAL e a
+ * `DATA FINAL` da produtividade. Tipo novo fora delas nasce "Não Instalado" e some das
+ * páginas de instalação (14/12/2026: 14 de 16 do PROJETO DEZEMBRO tinham alocação).
+ *
+ * Aqui a regra é só ACRESCENTAR os tipos novos (os ativos fora dos 14): desativar um dos
+ * 14 tira ele da PROTOCOLOS GERAL, e a alocação dele deixa de casar com linha nenhuma.
+ * Sem tipo novo, o SQL sai byte a byte igual. Medido em 14/12/2026: nenhuma solicitação
+ * mistura tipo novo com tipo já listado, então acrescentar não muda linha que já existe.
+ */
+export const IDS_ALOCACAO_PADRAO: readonly number[] = [
+  12, 15, 249, 279, 1014, 1015, 1136, 1254, 1255, 1297, 1298,
+];
+
+const CHAVE_ALOCACAO = IDS_ALOCACAO_PADRAO.join(',');
+
+/** A lista da `alocacao-patrimonio` é uma cadeia de `or`, não `IN`: esta é a última volta dela. */
+export const ANCORA_ALOCACAO_PATRIMONIO = "it.id = '1015')";
+
 /** Queries do catálogo que recebem a lista dinâmica de tipos de protocolo. */
 export const QUERIES_COM_TIPOS_DINAMICOS = new Set([
   'protocolos-geral',
   'protocolos-tipo',
   'protocolos-produtividade',
+  'alocacao-patrimonio',
 ]);
+
+/** Os ativos que não estão entre os 14 padrão — os cadastrados em Configurações. */
+export function tiposNovos(idsAtivos: readonly number[]): number[] {
+  return normalizaIdsProtocolo(idsAtivos).filter((id) => !IDS_GERAIS_PADRAO.includes(id));
+}
+
+const listaDeIds = (ids: readonly number[]): string => ids.map((id) => `'${id}'`).join(', ');
+
+/**
+ * O SQL de uma query de `QUERIES_COM_TIPOS_DINAMICOS` com a lista configurada; qualquer
+ * outra volta intacta. É o que o refresh e o ao vivo chamam.
+ */
+export function aplicaTiposNaQuery(queryId: string, sql: string, idsAtivos: readonly number[]): string {
+  if (!QUERIES_COM_TIPOS_DINAMICOS.has(queryId)) return sql;
+  if (queryId === 'alocacao-patrimonio') return acrescentaTiposNovosNaAlocacao(sql, idsAtivos);
+  return aplicaTiposProtocoloNoSql(sql, idsAtivos);
+}
+
+/**
+ * Acrescenta os tipos novos ao fim da cadeia de `or` da `alocacao-patrimonio`. Âncora
+ * ausente ou repetida devolve o SQL intacto — o teste da spec reprova nesse dia.
+ */
+export function acrescentaTiposNovosNaAlocacao(sql: string, idsAtivos: readonly number[]): string {
+  const novos = tiposNovos(idsAtivos);
+  if (novos.length === 0) return sql;
+  if (sql.split(ANCORA_ALOCACAO_PATRIMONIO).length !== 2) return sql;
+  return sql.replace(ANCORA_ALOCACAO_PATRIMONIO, () => `it.id = '1015' or it.id IN (${listaDeIds(novos)}))`);
+}
 
 /** Normaliza, deduplica e ordena IDs numéricos positivos. */
 export function normalizaIdsProtocolo(ids: readonly number[]): number[] {
@@ -45,7 +95,8 @@ const REGEX_IN_LITERAL = /\bIN\s*\(([\d',\s]+)\)/gi;
 
 /**
  * Substitui cláusulas `IN (...)` que contenham exatamente os 14 IDs gerais padrão pelos
- * IDs ativos vindos de `DB_InstallationDashboard.protocol_types`.
+ * IDs ativos vindos de `DB_InstallationDashboard.protocol_types`, e acrescenta os tipos
+ * novos às que contenham exatamente os 11 da alocação (`IDS_ALOCACAO_PADRAO`).
  *
  * Se `idsAtivos` estiver vazio ou for idêntico aos 14 padrão, devolve `sql` intacto.
  */
@@ -54,13 +105,16 @@ export function aplicaTiposProtocoloNoSql(sql: string, idsAtivos: readonly numbe
   if (ordenados.length === 0) return sql;
   if (ordenados.join(',') === CHAVE_PADRAO) return sql;
 
-  const listaSql = ordenados.map((id) => `'${id}'`).join(', ');
+  const listaGeral = listaDeIds(ordenados);
+  const novos = tiposNovos(ordenados);
+  const listaAlocacao = novos.length ? listaDeIds(normalizaIdsProtocolo([...IDS_ALOCACAO_PADRAO, ...novos])) : null;
   return sql.replace(REGEX_IN_LITERAL, (trecho, interno: string) => {
-    const encontrados = normalizaIdsProtocolo(
+    const chave = normalizaIdsProtocolo(
       interno.split(',').map((parte) => Number.parseInt(parte.trim().replaceAll("'", ''), 10)),
-    );
-    if (encontrados.join(',') !== CHAVE_PADRAO) return trecho;
-    return `IN (${listaSql})`;
+    ).join(',');
+    if (chave === CHAVE_PADRAO) return `IN (${listaGeral})`;
+    if (chave === CHAVE_ALOCACAO && listaAlocacao) return `IN (${listaAlocacao})`;
+    return trecho;
   });
 }
 

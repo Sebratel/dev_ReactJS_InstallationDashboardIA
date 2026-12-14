@@ -26,7 +26,7 @@ import { normalizeName, type SemanticModel } from '../../semantic-model/src/mode
 import { materializaColunas, materializaColunasPorGrao } from '../../snapshot/src/colunas-calculadas.ts';
 import type { Escalar } from '../../snapshot/src/formato.ts';
 import { GRAO_REDUZIDO_DE } from '../../snapshot/src/grao-reduzido.ts';
-import { aplicaTiposProtocoloNoSql, QUERIES_COM_TIPOS_DINAMICOS } from '../../snapshot/src/tipos-protocolo-sql.ts';
+import { aplicaTiposNaQuery, QUERIES_COM_TIPOS_DINAMICOS } from '../../snapshot/src/tipos-protocolo-sql.ts';
 import { fonteDoEngine } from '../../transform-engine/src/fonte.ts';
 import { queryDependencies, runQueries, type RunnerOptions } from '../../transform-engine/src/runner.ts';
 import { toDatasetRows } from '../../transform-engine/src/value.ts';
@@ -176,7 +176,7 @@ export function sqlsDoPedido(
     for (const id of fechamentoDeM(ctx.registry, pedido.query)) {
       if (!QUERIES_COM_TIPOS_DINAMICOS.has(id)) continue;
       const sql = ctx.registry.get(id).sql ?? '';
-      const novo = aplicaTiposProtocoloNoSql(sql, idsAtivos);
+      const novo = aplicaTiposNaQuery(id, sql, idsAtivos);
       if (novo !== sql) trocas.set(id, novo);
     }
   }

@@ -102,8 +102,17 @@ test('a lista de tipos configurada entra na PROTOCOLOS GERAL do ao vivo, com a c
 
 test('sem recorte, a lista configurada também vale (o lado do ano lê a PG inteira)', () => {
   const trocas = sqlsDoPedido({ registry, catalogo }, { query: 'protocolos-geral' }, new Map(), [...IDS_GERAIS_PADRAO, 1342]);
-  assert.deepEqual([...trocas.keys()], ['protocolos-geral']);
+  assert.deepEqual([...trocas.keys()].sort(), ['alocacao-patrimonio', 'protocolos-geral']);
   assert.ok(trocas.get('protocolos-geral')!.includes(LISTA_COM_NOVO));
+  // A DATA INSTALAÇÃO da PG sai da alocação: sem o tipo novo nela, ele nasce "Não Instalado".
+  assert.ok(trocas.get('alocacao-patrimonio')!.includes("it.id = '1015' or it.id IN ('1342'))"));
+});
+
+test('a alocação do ao vivo recebe o tipo novo E a costura do recorte', () => {
+  const recortes = recortesDoPedido({ registry, catalogo }, { query: 'protocolos-geral', params: { protocolos: ['1'] } });
+  const alocacao = sqlsDoPedido({ registry, catalogo }, { query: 'protocolos-geral' }, recortes, [...IDS_GERAIS_PADRAO, 1342]).get('alocacao-patrimonio')!;
+  assert.ok(alocacao.includes("it.id IN ('1342')"));
+  assert.match(alocacao, /ANY\(:protocolos/);
 });
 
 test('lista igual à padrão, vazia ou ausente: o SQL da spec, byte a byte', () => {

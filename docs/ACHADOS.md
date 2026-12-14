@@ -18154,3 +18154,32 @@ EXATO dos 14):
 - Medidas por título: `# TOTAL MÊS ATIVO` é lista de EXCLUSÃO, então um tipo novo entra
   na conta sozinho. As listas de INCLUSÃO da Premiação (`06-premiacao-instalacao.spec.yaml`)
   não pegam tipo novo.
+
+## #281 — O tipo novo aparecia como "Não Instalado": a alocação de patrimônio tinha lista própria (14/12)
+
+Depois do #280 o Erick viu os tipos novos só na Protocolos Detalhados. Medido no snapshot do
+localhost (ciclo `medio` de 14/12 08:27, o primeiro completo desde 02/12 — o notebook
+suspendeu duas vezes na sexta e interrompeu a carga): as 23 linhas dos tipos 1322, 1323 e
+1342 estavam na PROTOCOLOS GERAL, todas com `DATA INSTALAÇÃO` vazia. A Protocolos
+Detalhados corta por DATA CRIADO; as páginas de instalação, pela instalação.
+
+`DATA INSTALAÇÃO` (calculada) é `DATA ALOCAÇÃO` para tudo que não é troca nem migração, e a
+`DATA ALOCAÇÃO` vem da `alocacao-patrimonio`, que filtra por uma cadeia de `it.id = '…' or`
+com 11 tipos. No Voalle, na janela: 14 solicitações do 1323 e 5 do 1342 têm equipamento
+alocado — instaladas, e descartadas pela lista. Nenhuma solicitação mistura tipo novo com
+tipo já listado, então acrescentar os novos não muda linha que já existe. A
+`protocolos-produtividade` repete a mesma lista de 11 na CTE `alocacao` (vira a
+`DATA FINAL` do Diário e da Premiação).
+
+Correção, só ACRESCENTANDO os tipos novos (ativos fora dos 14), e SQL idêntico sem eles:
+- `alocacao-patrimonio`: `acrescentaTiposNovosNaAlocacao`, pela âncora `it.id = '1015')`
+  (teste cobra que ela existe uma vez); entra em `QUERIES_COM_TIPOS_DINAMICOS`;
+- a lista de 11 dentro da produtividade: `aplicaTiposProtocoloNoSql` reconhece o conjunto;
+- `aplicaTiposNaQuery` escolhe a regra por query, no refresh e no ao vivo.
+
+Prova, carga real da `protocolos-geral` em pasta temporária: antes, 0 das 23 linhas com data
+de alocação; depois, 14 do PROJETO DEZEMBRO e 5 do PONTO ADICIONAL — os números do Voalle.
+O tempo real da alocação (`realtime-poll.yaml`) ancora em outra linha e segue com a lista
+da spec: o tipo novo chega pelo refresh, não pelo poller. Não mexido, de propósito: a
+`protocolos-auxiliares`, a lista de 12 dos auxiliares na produtividade, reincidência,
+retorno e as medidas.
