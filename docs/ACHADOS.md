@@ -18183,3 +18183,36 @@ O tempo real da alocação (`realtime-poll.yaml`) ancora em outra linha e segue 
 da spec: o tipo novo chega pelo refresh, não pelo poller. Não mexido, de propósito: a
 `protocolos-auxiliares`, a lista de 12 dos auxiliares na produtividade, reincidência,
 retorno e as medidas.
+
+## #282 — Mensagem de erro levava a chave da IA e o mapa dos bancos para a tela (14/12)
+
+Pergunta do Erick: "se der erro, expõe a chave?". Os `ErroDe*` das lojas são `publico` —
+`corpoPublico` NÃO os troca por texto genérico nem em produção — e vários eram montados
+com a mensagem crua de outro erro. Medido, com teste que REPROVA no código anterior:
+
+| Onde | Quem recebia | O que podia vazar |
+|---|---|---|
+| erro do provedor de IA (`insights.ts`, `loja-ia.ts`) | quem clicava em "Insights"; `ultimoTeste` do admin | **a chave da IA**, se um proxy em `baseUrl` repete o cabeçalho no corpo do erro |
+| `loja-metas-maria.ts` (4) | quem tem a aba Metas | usuário, IP e porta do MariaDB |
+| `loja-tipos-protocolo-maria.ts`, `le()`/`leAtivos()` | `GET /api/tipos-protocolo/ativos`: QUALQUER pessoa logada e scripts com o token | idem |
+| idem, gravações (5) | admin | idem |
+| catálogo `incident_types` do Voalle | admin | host/porta do PostgreSQL do ERP e o usuário |
+
+Senha de banco nenhuma (os drivers não a imprimem), mas é o mapa da rede interna — o
+defeito de 13/10 (`/api/saude`) por outra porta.
+
+Correção:
+- `semSegredo` em `provedor.ts`: todo erro de `conversar`/`modelos` sai com a chave
+  cadastrada e qualquer `sk-…`/`AIza…` trocados por `[chave oculta]`. O texto útil (cota,
+  modelo inexistente) continua. Teste: `ia-segredo.test.ts`.
+- `erro-de-infra.ts` (`mensagemDeInfra`): erro de banco/Voalle vira frase + `ref` na tela;
+  o detalhe vai só para o log, com a mesma `ref`. Teste: `erro-de-infra.test.ts`, com uma
+  GUARDA estática que reprova qualquer `ErroDe*` montado com `.message` (exceções
+  declaradas: os dois erros do provedor de IA, que já passam por `semSegredo`).
+
+Conferido e sem achado: resposta com segredo (estado da IA só traz `••••1234`), log com
+token/senha em `backend/api/src`, Docker com `NODE_ENV: production` fixado nos dois serviços.
+
+**Em aberto, não mexido:** `npm start` herda `NODE_ENV=development` do `.env` (nota em
+`tools/subir/src/index.ts`), e fora de produção `corpoPublico` não esconde NENHUM erro — o
+500 cru (SQL, caminho) vai ao navegador. Inofensivo enquanto só o Erick abre o localhost.

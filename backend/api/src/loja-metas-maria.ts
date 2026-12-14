@@ -13,6 +13,7 @@
 // Dado de negócio da Voalle segue intocado — nada aqui escreve no `dbVoalle`.
 
 import mysql from 'mysql2/promise';
+import { mensagemDeInfra } from './erro-de-infra.ts';
 
 /** As metas que existem. Pedir qualquer outra chave é 400, não uma linha nova. */
 export const METAS_CONHECIDAS = [
@@ -245,7 +246,7 @@ export function lojaDeMetasMaria(pool: mysql.Pool): LojaDeMetas {
       try {
         return await leTudo(pool, mesReferencia);
       } catch (err) {
-        throw new ErroDeMeta(503, `Não foi possível ler as metas agora: ${(err as Error).message}`);
+        throw new ErroDeMeta(503, mensagemDeInfra('Não foi possível ler as metas agora.', err, 'metas'));
       }
     },
 
@@ -259,7 +260,7 @@ export function lojaDeMetasMaria(pool: mysql.Pool): LojaDeMetas {
         const linhas = resultado as { goal_value: number | string }[];
         return linhas.length > 0 ? Number(linhas[0]!.goal_value) : null;
       } catch (err) {
-        throw new ErroDeMeta(503, `Não foi possível ler a meta do mês: ${(err as Error).message}`);
+        throw new ErroDeMeta(503, mensagemDeInfra('Não foi possível ler a meta do mês.', err, 'metas'));
       }
     },
 
@@ -272,7 +273,7 @@ export function lojaDeMetasMaria(pool: mysql.Pool): LojaDeMetas {
     ): Promise<MetaDeNegocio[]> {
       const alvo = validaMetaMensal(id, mes, valor);
       const conexao = await pool.getConnection().catch((err: Error) => {
-        throw new ErroDeMeta(503, `Banco de metas indisponível: ${err.message}`);
+        throw new ErroDeMeta(503, mensagemDeInfra('Banco de metas indisponível.', err, 'metas'));
       });
       try {
         await conexao.beginTransaction();
@@ -309,7 +310,7 @@ export function lojaDeMetasMaria(pool: mysql.Pool): LojaDeMetas {
       } catch (err) {
         await conexao.rollback().catch(() => { });
         if (err instanceof ErroDeMeta) throw err;
-        throw new ErroDeMeta(503, `Não foi possível gravar a meta: ${(err as Error).message}`);
+        throw new ErroDeMeta(503, mensagemDeInfra('Não foi possível gravar a meta.', err, 'metas'));
       } finally {
         conexao.release();
       }

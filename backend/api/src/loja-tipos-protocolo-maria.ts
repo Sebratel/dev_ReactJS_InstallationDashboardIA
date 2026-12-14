@@ -12,6 +12,7 @@
 
 import mysql from 'mysql2/promise';
 import type { PgPoolLike } from '../../packages/query-engine/src/connectors-sql.ts';
+import { mensagemDeInfra } from './erro-de-infra.ts';
 
 export interface TipoProtocoloSalvo {
   readonly id: number;
@@ -159,7 +160,7 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
       } catch (err) {
         throw new ErroDeTipoProtocolo(
           503,
-          `Não foi possível ler os tipos de protocolo agora: ${(err as Error).message}`,
+          mensagemDeInfra('Não foi possível ler os tipos de protocolo agora.', err, 'tipos-protocolo'),
         );
       }
     },
@@ -175,7 +176,7 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
       } catch (err) {
         throw new ErroDeTipoProtocolo(
           503,
-          `Não foi possível ler os tipos de protocolo ativos: ${(err as Error).message}`,
+          mensagemDeInfra('Não foi possível ler os tipos de protocolo ativos.', err, 'tipos-protocolo'),
         );
       }
     },
@@ -183,7 +184,7 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
     async adiciona(id: unknown, title: unknown, porQuem: string): Promise<TipoProtocoloSalvo[]> {
       const alvo = validaTipoProtocolo(id, title);
       const conexao = await pool.getConnection().catch((err: Error) => {
-        throw new ErroDeTipoProtocolo(503, `Banco de tipos de protocolo indisponível: ${err.message}`);
+        throw new ErroDeTipoProtocolo(503, mensagemDeInfra('Banco de tipos de protocolo indisponível.', err, 'tipos-protocolo'));
       });
       try {
         await conexao.beginTransaction();
@@ -218,7 +219,7 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
       } catch (err) {
         await conexao.rollback().catch(() => { });
         if (err instanceof ErroDeTipoProtocolo) throw err;
-        throw new ErroDeTipoProtocolo(503, `Não foi possível salvar o tipo de protocolo: ${(err as Error).message}`);
+        throw new ErroDeTipoProtocolo(503, mensagemDeInfra('Não foi possível salvar o tipo de protocolo.', err, 'tipos-protocolo'));
       } finally {
         conexao.release();
       }
@@ -230,7 +231,7 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
         throw new ErroDeTipoProtocolo(400, 'Informe "active" como booleano (true ou false).');
       }
       const conexao = await pool.getConnection().catch((err: Error) => {
-        throw new ErroDeTipoProtocolo(503, `Banco de tipos de protocolo indisponível: ${err.message}`);
+        throw new ErroDeTipoProtocolo(503, mensagemDeInfra('Banco de tipos de protocolo indisponível.', err, 'tipos-protocolo'));
       });
       try {
         await conexao.beginTransaction();
@@ -280,7 +281,7 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
         if (err instanceof ErroDeTipoProtocolo) throw err;
         throw new ErroDeTipoProtocolo(
           503,
-          `Não foi possível atualizar o tipo de protocolo: ${(err as Error).message}`,
+          mensagemDeInfra('Não foi possível atualizar o tipo de protocolo.', err, 'tipos-protocolo'),
         );
       } finally {
         conexao.release();
@@ -290,7 +291,7 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
     async remove(id: unknown, porQuem: string): Promise<TipoProtocoloSalvo[]> {
       const alvoId = validaIdProtocolo(id);
       const conexao = await pool.getConnection().catch((err: Error) => {
-        throw new ErroDeTipoProtocolo(503, `Banco de tipos de protocolo indisponível: ${err.message}`);
+        throw new ErroDeTipoProtocolo(503, mensagemDeInfra('Banco de tipos de protocolo indisponível.', err, 'tipos-protocolo'));
       });
       try {
         await conexao.beginTransaction();
@@ -333,7 +334,7 @@ export function lojaDeTiposProtocoloMaria(pool: mysql.Pool): LojaDeTiposProtocol
         if (err instanceof ErroDeTipoProtocolo) throw err;
         throw new ErroDeTipoProtocolo(
           503,
-          `Não foi possível remover o tipo de protocolo: ${(err as Error).message}`,
+          mensagemDeInfra('Não foi possível remover o tipo de protocolo.', err, 'tipos-protocolo'),
         );
       } finally {
         conexao.release();
@@ -380,7 +381,7 @@ export function criaCatalogoTiposVoalle(
       poolPromessa = null;
       throw new ErroDeTipoProtocolo(
         503,
-        `Não foi possível consultar os tipos de protocolo no Voalle: ${(err as Error).message}`,
+        mensagemDeInfra('Não foi possível consultar os tipos de protocolo no Voalle.', err, 'tipos-protocolo'),
       );
     }
   };
