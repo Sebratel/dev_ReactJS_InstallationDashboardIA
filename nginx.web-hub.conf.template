@@ -1,0 +1,3 @@
+# Gerado na subida do contêiner `web` pelo envsubst da imagem do nginx (`Dockerfile`,
+# NGINX_ENVSUBST_*), em /tmp/hub-only.conf, e incluído pelo `nginx.web.conf`.
+set $hub_only "${HUB_ONLY}";
