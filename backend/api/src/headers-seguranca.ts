@@ -34,13 +34,21 @@ export interface OpcoesHeadersSeguranca {
    *  `frame-src` — vazio significa ambiente sem Firebase, e aí a diretiva sai
    *  da CSP em vez de liberar host que ninguém usa. */
   firebaseProjectId?: string;
+  /**
+   * Quem pode enquadrar a tela (`frame-ancestors`). Vazio/ausente = ninguém (`'none'` e
+   * `X-Frame-Options: DENY`, como sempre). Só vem preenchido com `HUB_ONLY` ligado: aí o
+   * HUBBI abre a tela num iframe (`hub-sso.ts`, `QUADROS_DO_HUB`), e o `X-Frame-Options`
+   * sai — ele não sabe listar origens e venceria o `frame-ancestors` em navegador velho.
+   */
+  quadros?: readonly string[];
 }
 
 /** Monta a CSP. É função do projeto do Firebase porque o domínio do iframe de
  *  autenticação muda com ele; o resultado é memoizado, já que o valor não muda
  *  durante a vida do processo. */
-export function montaCsp(firebaseProjectId?: string): string {
-  const emCache = cspPorProjeto.get(firebaseProjectId ?? '');
+export function montaCsp(firebaseProjectId?: string, quadros: readonly string[] = []): string {
+  const chave = `${firebaseProjectId ?? ''}|${quadros.join(' ')}`;
+  const emCache = cspPorProjeto.get(chave);
   if (emCache) return emCache;
 
   const dominioFirebase = firebaseProjectId ? `https://${firebaseProjectId}.firebaseapp.com` : '';
@@ -64,13 +72,13 @@ export function montaCsp(firebaseProjectId?: string): string {
       .filter(Boolean)
       .join(' '),
     `frame-src ${frameSrc}`,
-    "frame-ancestors 'none'",
+    `frame-ancestors ${quadros.length > 0 ? quadros.join(' ') : "'none'"}`,
     "base-uri 'none'",
     "form-action 'self'",
     "object-src 'none'",
   ].join('; ');
 
-  cspPorProjeto.set(firebaseProjectId ?? '', csp);
+  cspPorProjeto.set(chave, csp);
   return csp;
 }
 
@@ -83,10 +91,11 @@ const cspPorProjeto = new Map<string, string>();
  */
 export function aplicaHeadersDeSeguranca(res: http.ServerResponse, opts: OpcoesHeadersSeguranca): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
+  const quadros = opts.quadros ?? [];
+  if (quadros.length === 0) res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=(), payment=()');
-  res.setHeader('Content-Security-Policy', montaCsp(opts.firebaseProjectId));
+  res.setHeader('Content-Security-Policy', montaCsp(opts.firebaseProjectId, quadros));
   // HSTS sobre HTTP puro é uma promessa que a infraestrutura ainda não cumpre
   // (nginx.conf só tem `listen 80` até existir certificado) — um navegador que
   // obedecesse a um HSTS mentiroso tentaria HTTPS numa porta que não escuta,

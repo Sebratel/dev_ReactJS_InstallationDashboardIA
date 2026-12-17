@@ -38,6 +38,8 @@ export interface Identidade {
    * `['sem-login']` no modo de desenvolvimento sem provedor.
    */
   papeis: string[];
+  /** `'hub'` quando a sessão nasceu da entrada pelo HUBBI (`hub-sso.ts`). */
+  via?: 'hub';
 }
 
 interface Sessao {
@@ -50,6 +52,8 @@ interface Sessao {
   ultimoUso: number;
   /** De onde veio o último pedido. Trocar não derruba (S2, `troca_de_ip: registra`). */
   ip: string | null;
+  /** `'hub'`: nasceu de `POST /auth/hub` e só anda no cabeçalho `Authorization` da aba. */
+  via?: 'hub';
 }
 
 /** A política de `seguranca.yaml` § `sessao`, aplicada a cada identificação. Tudo
@@ -59,6 +63,13 @@ export interface PoliticaDeSessao {
   agora?: number;
   ip?: string;
   aoTrocarIp?: (usuario: string, de: string, para: string) => void;
+  /**
+   * `HUB_ONLY` (`hub-sso.ts`): o cookie é ignorado e só vale sessão `via: 'hub'` vinda no
+   * cabeçalho `Authorization`. Sessão antiga (Google/Firebase) que aparecer cai na hora.
+   */
+  exigeHub?: boolean;
+  /** O token já veio de outro lugar (o bilhete do `/api/eventos`), não do pedido. */
+  token?: string;
 }
 
 /** Uma sessão como o admin a vê — sem o token, que é a própria credencial. */
@@ -78,7 +89,19 @@ export type Sessoes = Map<string, Sessao>;
 
 export const NOME_COOKIE = 'sessao';
 
-function tokenDoPedido(req: http.IncomingMessage): string | null {
+/**
+ * O token da sessão do HUBBI, no cabeçalho `Authorization: Bearer <token>`. É o único
+ * lugar por onde a sessão `via: 'hub'` anda: ela fica no `sessionStorage` da aba, e um
+ * cookie a levaria para todas as abas do navegador.
+ */
+export function tokenDoCabecalho(req: http.IncomingMessage): string | null {
+  const bruto = req.headers.authorization;
+  if (typeof bruto !== 'string') return null;
+  const m = /^Bearer\s+(\S+)$/i.exec(bruto.trim());
+  return m?.[1] ?? null;
+}
+
+function tokenDoCookie(req: http.IncomingMessage): string | null {
   const cabecalho = req.headers.cookie;
   if (!cabecalho) return null;
   for (const parte of cabecalho.split(';')) {
@@ -94,13 +117,18 @@ function tokenDoPedido(req: http.IncomingMessage): string | null {
   return null;
 }
 
+/** O cabeçalho primeiro (sessão do HUBBI, por aba); senão, o cookie de sempre. */
+function tokenDoPedido(req: http.IncomingMessage): string | null {
+  return tokenDoCabecalho(req) ?? tokenDoCookie(req);
+}
+
 /** Cria uma sessão nova para `usuario` e devolve o token — ainda sem o `Set-Cookie`
  *  em volta, que é responsabilidade de quem monta a resposta HTTP. */
 export function criaSessao(
   sessoes: Sessoes,
   usuario: string,
   ttlHoras: number,
-  extra: { agora?: number; ip?: string; foto?: string; nome?: string } = {},
+  extra: { agora?: number; ip?: string; foto?: string; nome?: string; via?: 'hub' } = {},
 ): string {
   const token = crypto.randomUUID();
   const agora = extra.agora ?? Date.now();
@@ -112,6 +140,7 @@ export function criaSessao(
     expiraEm: agora + ttlHoras * 3_600_000,
     ultimoUso: agora,
     ip: extra.ip ?? null,
+    ...(extra.via ? { via: extra.via } : {}),
   });
   return token;
 }
@@ -119,11 +148,16 @@ export function criaSessao(
 const mesmoUsuario = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Derruba toda sessão de `usuario` (S2: pessoa removida, ou o admin mandou). Devolve
- *  quantas eram. A próxima chamada daquele cookie leva 401. */
-export function derrubaSessoesDe(sessoes: Sessoes, usuario: string): number {
+ *  quantas eram. A próxima chamada daquele cookie leva 401. `soAs` restringe quais caem
+ *  (a entrada pelo HUBBI derruba só as sessões que NÃO são do HUBBI). */
+export function derrubaSessoesDe(
+  sessoes: Sessoes,
+  usuario: string,
+  soAs: (sessao: { via?: 'hub' }) => boolean = () => true,
+): number {
   let n = 0;
   for (const [token, s] of sessoes) {
-    if (mesmoUsuario(s.usuario, usuario)) {
+    if (mesmoUsuario(s.usuario, usuario) && soAs(s)) {
       sessoes.delete(token);
       n++;
     }
@@ -185,10 +219,16 @@ export function identificaPorSessao(
   req: http.IncomingMessage,
   politica: PoliticaDeSessao = {},
 ): Identidade | null {
-  const token = tokenDoPedido(req);
+  // Com HUB_ONLY o cookie não conta: só o cabeçalho da aba (ou o bilhete do SSE).
+  const token = politica.token ?? (politica.exigeHub ? tokenDoCabecalho(req) : tokenDoPedido(req));
   if (!token) return null;
   const sessao = sessoes.get(token);
   if (!sessao) return null;
+  if (politica.exigeHub && sessao.via !== 'hub') {
+    // Sessão antiga (Google/Firebase, de antes do HUB_ONLY): cai, sem exceção de admin.
+    sessoes.delete(token);
+    return null;
+  }
   const agora = politica.agora ?? Date.now();
   const ociosa = politica.ociosidadeMs !== undefined && agora - sessao.ultimoUso > politica.ociosidadeMs;
   if (sessao.expiraEm < agora || ociosa) {
@@ -209,6 +249,7 @@ export function identificaPorSessao(
     ...(sessao.foto ? { foto: sessao.foto } : {}),
     ...(sessao.nome ? { nome: sessao.nome } : {}),
     papeis: ['autenticado'],
+    ...(sessao.via ? { via: sessao.via } : {}),
   };
 }
 

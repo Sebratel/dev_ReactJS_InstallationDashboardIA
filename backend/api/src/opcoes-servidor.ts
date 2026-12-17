@@ -9,6 +9,7 @@ import type { AcessoDasTelas } from './permissoes.ts';
 import type { GravadorDeEventos } from './eventos-seguranca.ts';
 import type { VerificadorDeToken } from './auth-google.ts';
 import type { BuscaCertificados } from './auth-firebase.ts';
+import type { ConfigDoHub } from './hub-sso.ts';
 import type { PiscinaWorkers } from './piscina-workers.ts';
 import type { OverlayDeTabela } from './overlay-realtime.ts';
 import type { EstadoDoRedis } from './saude-do-redis.ts';
@@ -153,6 +154,11 @@ export interface ServidorOptions {
    * Secure" por "login que nunca funciona".
    */
   cookieSecure?: boolean;
+  /**
+   * A entrada pelo HUBBI (`hub-sso.ts`, variáveis `HUB_*`). Padrão: desligada — o
+   * comportamento de antes. Com `only`, nenhum outro login entra e o cookie é ignorado.
+   */
+  hub?: ConfigDoHub;
   /**
    * Há um proxy reverso na frente que reescreve `X-Real-IP`? Só então esse
    * header é confiável como chave do rate limit — ver `ipDoPedido` em
