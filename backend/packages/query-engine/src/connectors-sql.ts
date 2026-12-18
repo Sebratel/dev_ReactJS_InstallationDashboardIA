@@ -390,9 +390,15 @@ export interface MysqlPoolLike {
   end(): Promise<void>;
 }
 
-export async function createMariaPool(cfg: MariaConfig): Promise<MysqlPoolLike> {
-  const mysql = await import('mysql2/promise');
-  const pool = mysql.createPool({
+/**
+ * As opções do pool do `dbMaria`, separadas da criação para `npm test` poder cobri-las.
+ *
+ * O que erra aqui erra **em silêncio**: não derruba nada, só entrega o número torto na
+ * tela. Foi o que aconteceu com a META DO MÊS, e por isso as duas opções de conversão
+ * abaixo têm teste próprio.
+ */
+export function opcoesDoPoolMaria(cfg: MariaConfig) {
+  return {
     host: cfg.host,
     port: cfg.port,
     database: cfg.database,
@@ -408,7 +414,27 @@ export async function createMariaPool(cfg: MariaConfig): Promise<MysqlPoolLike> 
     // seja, hora de Brasília. `'Z'` faz `2026-08-10 10:00:00` chegar como
     // `10:00Z`, que é o que o banco disse. Ver o bloco "Data e hora sem fuso".
     timezone: 'Z',
-  });
+
+    // **DECIMAL tem de chegar como NÚMERO (14/12/2026).** O padrão do `mysql2` é
+    // devolver `DECIMAL`/`NEWDECIMAL` como TEXTO, para não perder precisão: um
+    // `DECIMAL(12,4)` vira `"2337.0000"`. Esse texto cai no conversor `Number.Type` do
+    // M, que aplica a culture do modelo (`pt-BR`), onde PONTO É SEPARADOR DE MILHAR
+    // (`textoParaNumero`, transform-engine/src/functions.ts) — `"2337.0000"` perdia os
+    // pontos e virava 23.370.000. A META DO MÊS ficou 10.000x inflada desde 07/12/2026,
+    // quando `business_goals_monthly.goal_value` nasceu `DECIMAL(12,4)`; antes era
+    // `INT` e não havia ponto para o parser comer.
+    //
+    // Com `true` o driver entrega número nos DOIS protocolos — texto (`query`) e
+    // preparado (`execute`) —, e o conversor de texto não roda. A precisão de double
+    // cobre `DECIMAL(12,4)` com folga: o maior valor é 99.999.999,9999, muito abaixo
+    // de `Number.MAX_SAFE_INTEGER`.
+    decimalNumbers: true,
+  };
+}
+
+export async function createMariaPool(cfg: MariaConfig): Promise<MysqlPoolLike> {
+  const mysql = await import('mysql2/promise');
+  const pool = mysql.createPool(opcoesDoPoolMaria(cfg));
   return pool as unknown as MysqlPoolLike;
 }
 

@@ -1,6 +1,11 @@
 // ACHADOS #89/#90 — poller de quase-realtime: o servidor empurra por SSE quando
 // detecta mudança no Voalle. Nenhum dado chega pelo evento em si (só o id das
 // páginas afetadas) — quem assina decide o que revalidar.
+//
+// Com a sessão do HUBBI (`sessaoHub.ts`), que não anda em cookie, o `EventSource` abre
+// com um bilhete de uso único na URL, pedido a cada (re)conexão.
+
+import { enderecoDosEventos, tokenDaSessaoHub } from './sessaoHub.ts';
 
 const ATRASO_BASE_RECONEXAO_MS = 1_000;
 const ATRASO_MAXIMO_RECONEXAO_MS = 30_000;
@@ -27,10 +32,34 @@ export function assinaEventos(
     }
   };
 
+  const agendaReconexao = (): void => {
+    if (encerrado || timerReconexao !== null) return;
+    const atraso = Math.min(ATRASO_BASE_RECONEXAO_MS * 2 ** tentativas, ATRASO_MAXIMO_RECONEXAO_MS);
+    tentativas++;
+    timerReconexao = setTimeout(() => {
+      timerReconexao = null;
+      conecta();
+    }, atraso);
+  };
+
   const conecta = (): void => {
     if (encerrado) return;
     limpaTimer();
-    const fonteEventos = new EventSource('/api/eventos');
+    // Sem sessão do HUBBI: o caminho de sempre, síncrono, com o cookie.
+    if (!tokenDaSessaoHub()) {
+      abre('/api/eventos');
+      return;
+    }
+    void enderecoDosEventos().then(
+      (endereco) => {
+        if (!encerrado) abre(endereco);
+      },
+      () => agendaReconexao(),
+    );
+  };
+
+  const abre = (endereco: string): void => {
+    const fonteEventos = new EventSource(endereco);
     esAtual = fonteEventos;
 
     if (aoMudarAcesso) fonteEventos.addEventListener('acessos', () => aoMudarAcesso());
@@ -61,18 +90,12 @@ export function assinaEventos(
       // Pela especificação HTML5 do EventSource, respostas HTTP não-200 (como 502/503/504
       // do Nginx durante um restart do contêiner da API) mudam readyState para CLOSED (2)
       // e o navegador NUNCA mais tenta reconectar sozinho. Reabrimos com backoff exponencial.
-      if (fonteEventos.readyState === (EventSource.CLOSED ?? 2)) {
+      // Com bilhete (sessão do HUBBI), o navegador reconectaria sozinho com o MESMO
+      // bilhete, que já foi usado: fecha e reabre por aqui, com bilhete novo.
+      const comBilhete = endereco !== '/api/eventos';
+      if (fonteEventos.readyState === (EventSource.CLOSED ?? 2) || comBilhete) {
         fonteEventos.close();
-        if (timerReconexao !== null) return;
-        const atraso = Math.min(
-          ATRASO_BASE_RECONEXAO_MS * 2 ** tentativas,
-          ATRASO_MAXIMO_RECONEXAO_MS,
-        );
-        tentativas++;
-        timerReconexao = setTimeout(() => {
-          timerReconexao = null;
-          conecta();
-        }, atraso);
+        agendaReconexao();
       }
     };
   };

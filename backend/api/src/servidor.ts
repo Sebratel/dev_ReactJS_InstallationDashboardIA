@@ -71,9 +71,12 @@ import {
   derrubaSessoesDe,
   identificaPorSessao,
   listaSessoes,
+  tokenDoCabecalho,
   type Identidade,
+  type PoliticaDeSessao,
   type Sessoes,
 } from './identidade.ts';
+import { ErroHub, HUB_DESLIGADO, QUADROS_DO_HUB, confereTokenHub, criaRegistroDeUso } from './hub-sso.ts';
 import { ErroDeAcesso, type Mudanca } from './permissoes.ts';
 import { SEM_GRAVACAO, type TipoDeEvento } from './eventos-seguranca.ts';
 import { verificaIdToken, type VerificadorDeToken } from './auth-google.ts';
@@ -321,6 +324,15 @@ export class Servidor {
    *  `completos`: não sobrevive a um restart, e está certo (perder sessão pede
    *  login de novo, nunca serve dado de ninguém). */
   private readonly sessoes: Sessoes = new Map();
+  /** Tokens do HUBBI já trocados por sessão — cada um vale UMA vez (`hub-sso.ts`). */
+  private readonly tokensDoHubUsados = criaRegistroDeUso();
+  /**
+   * Bilhetes do `/api/eventos` para a sessão do HUBBI. O `EventSource` do navegador não
+   * manda cabeçalho, e a sessão do HUBBI só anda no `Authorization` — então a tela pede
+   * um bilhete (`GET /api/eventos/bilhete`, com o cabeçalho) e abre o SSE com ele na URL.
+   * Uso único e 60 s de vida: o que fica no log de acesso do nginx não serve para nada.
+   */
+  private readonly bilhetesDoSse = new Map<string, { token: string; expiraEm: number }>();
   /**
    * Segredo gerado uma vez por processo — NUNCA configurável, NUNCA escrito
    * em disco, nunca sai deste processo a não ser no cabeçalho que o próprio
@@ -587,13 +599,7 @@ export class Servidor {
 
     this.opts = {
       agora: () => new Date(),
-      identifica: (req) =>
-        identificaPorSessao(this.sessoes, req, {
-          ociosidadeMs: this.politicaDeSessao.ociosidade_minutos * 60_000,
-          agora: this.opts.agora().getTime(),
-          ip: ipDoPedido(req, this.opts.confiaNoProxy ?? false),
-          aoTrocarIp: (usuario, de) => this.registraEventoDeSessao(req, 'sessao_ip_mudou', usuario, `ip-anterior=${de}`),
-        }),
+      identifica: (req) => identificaPorSessao(this.sessoes, req, this.politicaDoPedido(req)),
       aquecimento: () => ({ ativo: false, pronto: false }),
       tetoDeVisuaisMB: TETO_PADRAO_MB,
       tetoDoCacheDeRespostaMB: TETO_RESPOSTA_PADRAO_MB,
@@ -604,6 +610,7 @@ export class Servidor {
       tokenInterno: '',
       authInternaAtiva: !opts.producao,
       cookieSecure: false,
+      hub: HUB_DESLIGADO,
       producao: false,
       confiaNoProxy: false,
       batimentoSseMs: Servidor.BATIMENTO_SSE_MS,
@@ -849,6 +856,9 @@ export class Servidor {
     aplicaHeadersDeSeguranca(res, {
       cookieSecure: this.opts.cookieSecure,
       firebaseProjectId: this.opts.firebaseProjectId,
+      // Com HUB_ONLY o HUBBI enquadra a tela (quando é a API que a serve, no `npm start`;
+      // na stack, quem serve o HTML é o `web`, e a mesma regra está no `nginx.web.conf`).
+      ...(this.opts.hub.only ? { quadros: QUADROS_DO_HUB } : {}),
     });
 
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -890,6 +900,25 @@ export class Servidor {
         responde(res, 429, { erro: 'Muitas tentativas de login. Tente novamente mais tarde.' });
         return;
       }
+    }
+    // O que a tela de entrada precisa saber antes de desenhar: botão do Google, ou
+    // "Acesse pelo HUBBI". Público e sem segredo nenhum.
+    if (rota === '/auth/config' && req.method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store');
+      responde(res, 200, { hub: this.opts.hub.sso, hubOnly: this.opts.hub.only, hubUrl: this.opts.hub.url });
+      return;
+    }
+    if (rota === '/auth/hub' && req.method === 'POST') return this.autenticaHub(req, res);
+    // HUB_ONLY: todo outro login é recusado AQUI, no servidor — não só escondido na tela.
+    // Sem exceção de admin; a porta de emergência é HUB_ONLY=false + redeploy.
+    if (
+      this.opts.hub.only &&
+      req.method === 'POST' &&
+      (rota === '/auth/google' || rota === '/auth/firebase' || rota === '/auth/interno')
+    ) {
+      this.registraEventoSeg(req, 403, 'hub-only-outro-login');
+      responde(res, 403, { erro: 'Acesse pelo HUBBI.', codigo: 'HUB_ONLY', publico: true });
+      return;
     }
     if (rota === '/auth/google' && req.method === 'POST') return this.autenticaGoogle(req, res);
     if (rota === '/auth/firebase' && req.method === 'POST') return this.autenticaFirebase(req, res);
@@ -950,7 +979,7 @@ export class Servidor {
     // máquina: ele repassa mensagens de erro cruas das fontes, e em 13/10/2026
     // publicava o IP e a porta do banco do Voalle para a rede inteira, sem login.
     if (rota === '/api/saude') {
-      const semLogin = !this.opts.googleClientId && !this.opts.firebaseProjectId;
+      const semLogin = this.semProvedorDeLogin();
       let autenticado = ehAquecedor;
       // Quem lê o erro cru: a própria máquina, o Aquecedor, a ferramenta interna, dev e
       // admin. Pessoa comum logada recebe a mesma saúde sem ele — ver `semErroCru`.
@@ -974,17 +1003,21 @@ export class Servidor {
     // §2.1: "um pedido sem sessão válida recebe 401 antes do roteamento").
     // A chave do cache carrega o usuário desde antes do login existir, para
     // que nenhum recorte futuro possa ser servido para a pessoa errada.
+    // O SSE da sessão do HUBBI chega com bilhete na URL (ver `bilhetesDoSse`). Bilhete
+    // presente e inválido é 401 — nunca cai no `dev-local` nem no cookie.
+    const bilhete = rota === '/api/eventos' ? url.searchParams.get('bilhete') : null;
     const quem = ehAquecedor
       ? { usuario: 'aquecedor-interno', papeis: ['interno'] }
-      : this.opts.identifica(req) ??
-        // O bypass `dev-local` só vale quando NENHUM provedor está configurado.
-        // Tem de citar os dois: com o Firebase ligado e o GIS desligado (que é o
-        // arranjo normal depois de 16/09/2026), olhar só o `googleClientId`
-        // voltaria a servir `/api/*` sem sessão — o defeito de 04/09 de novo,
-        // por outra porta. Ver `portao-login.ts`.
-        (!this.opts.googleClientId && !this.opts.firebaseProjectId
-          ? { usuario: 'dev-local', papeis: ['sem-login'] }
-          : null);
+      : bilhete !== null
+        ? this.identificaPorBilhete(req, bilhete)
+        : this.opts.identifica(req) ??
+          // O bypass `dev-local` só vale quando NENHUM provedor está configurado.
+          // Tem de citar os dois: com o Firebase ligado e o GIS desligado (que é o
+          // arranjo normal depois de 16/09/2026), olhar só o `googleClientId`
+          // voltaria a servir `/api/*` sem sessão — o defeito de 04/09 de novo,
+          // por outra porta. Ver `portao-login.ts`. A entrada pelo HUBBI conta como
+          // provedor: com ela ligada, não há `dev-local`.
+          (this.semProvedorDeLogin() ? { usuario: 'dev-local', papeis: ['sem-login'] } : null);
 
     // **"Tenho sessão?" — sempre 200, só um booleano (20/10/2026).** A tela abria otimista,
     // pedia `/api/dashboards` e `/api/eventos`, levava 401 e só então mostrava o login: o
@@ -1042,6 +1075,7 @@ export class Servidor {
       if (ehTiposProtocoloAtivos) return await this.tiposProtocoloAtivos(res);
       if (rota === '/api/insights' || rota.startsWith('/api/insights/')) return await this.insightsDaInstalacao(req, res, rota, quem);
       if (rota === '/api/dashboards') return this.lista(res, quem);
+      if (rota === '/api/eventos/bilhete') return this.emiteBilheteDoSse(req, res);
       if (rota === '/api/eventos') return this.eventos(req, res, quem);
       if (rota.startsWith('/api/dashboards/')) {
         // `<id>` ou `<id>/valores`. O `id` é decodificado depois do corte: há página
@@ -1103,6 +1137,108 @@ export class Servidor {
   }
 
   // -------------------------------------------------------------- login
+
+  /** Nenhum provedor de login configurado — o único caso do bypass `dev-local`. */
+  private semProvedorDeLogin(): boolean {
+    return !this.opts.googleClientId && !this.opts.firebaseProjectId && !this.opts.hub.sso;
+  }
+
+  /** A política de sessão (S2) aplicada a cada identificação, e o HUB_ONLY. */
+  private politicaDoPedido(req: http.IncomingMessage): PoliticaDeSessao {
+    return {
+      ociosidadeMs: this.politicaDeSessao.ociosidade_minutos * 60_000,
+      agora: this.opts.agora().getTime(),
+      ip: ipDoPedido(req, this.opts.confiaNoProxy ?? false),
+      aoTrocarIp: (usuario, de) => this.registraEventoDeSessao(req, 'sessao_ip_mudou', usuario, `ip-anterior=${de}`),
+      exigeHub: this.opts.hub.only,
+    };
+  }
+
+  private identificaPorBilhete(req: http.IncomingMessage, bilhete: string): Identidade | null {
+    const agora = this.opts.agora().getTime();
+    for (const [b, v] of this.bilhetesDoSse) if (v.expiraEm <= agora) this.bilhetesDoSse.delete(b);
+    const achado = this.bilhetesDoSse.get(bilhete);
+    if (!achado) return null;
+    this.bilhetesDoSse.delete(bilhete);
+    return identificaPorSessao(this.sessoes, req, { ...this.politicaDoPedido(req), token: achado.token });
+  }
+
+  /**
+   * `GET /api/eventos/bilhete` — só para a sessão que anda no cabeçalho (a do HUBBI). O
+   * cookie já chega sozinho ao `EventSource`, então sessão de cookie não precisa disto.
+   */
+  private emiteBilheteDoSse(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const token = tokenDoCabecalho(req);
+    if (!token) {
+      responde(res, 400, { erro: 'O bilhete do tempo real é só para a sessão do HUBBI (cabeçalho Authorization).' });
+      return;
+    }
+    const agora = this.opts.agora().getTime();
+    for (const [b, v] of this.bilhetesDoSse) if (v.expiraEm <= agora) this.bilhetesDoSse.delete(b);
+    const bilhete = crypto.randomUUID();
+    this.bilhetesDoSse.set(bilhete, { token, expiraEm: agora + 60_000 });
+    res.setHeader('Cache-Control', 'no-store');
+    responde(res, 200, { bilhete });
+  }
+
+  /**
+   * `POST /auth/hub { token }` — troca o token do HUBBI (`?sso_token=`) por uma sessão
+   * nossa, `via: 'hub'`, que a tela guarda no `sessionStorage` da aba e manda no
+   * `Authorization`. NÃO há `Set-Cookie`: uma sessão em cookie iria para todas as abas.
+   *
+   * **Sessão única (decisão do Erick, 20/10/2026), adaptada.** Cada clique no cartão do
+   * HUBBI abre uma aba com sessão própria; derrubar as outras abas do HUBBI tiraria do ar
+   * quem abriu dois cartões. Então a entrada pelo HUBBI derruba só as sessões de
+   * Google/Firebase da pessoa, e as abas do HUBBI convivem até vencer (8 h, ou 2 h
+   * paradas). O teto de conexões de tempo real por pessoa continua valendo.
+   */
+  private async autenticaHub(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (!this.opts.hub.sso) {
+      responde(res, 404, { erro: 'A entrada pelo HUBBI não está ligada neste ambiente.' });
+      return;
+    }
+    let corpo: unknown;
+    try {
+      corpo = parseJsonSeguro(await leCorpo(req));
+    } catch {
+      responde(res, 400, { erro: 'Corpo inválido — esperado JSON com { token }.' });
+      return;
+    }
+    let identidade: { email: string; nome: string };
+    try {
+      identidade = confereTokenHub((corpo as { token?: unknown } | null)?.token, {
+        segredo: this.opts.hub.segredo,
+        appIds: this.opts.hub.appIds,
+        usados: this.tokensDoHubUsados,
+        dominio: this.opts.dominioCorporativo,
+        agora: Math.floor(this.opts.agora().getTime() / 1000),
+      });
+    } catch (e) {
+      const motivo = e instanceof ErroHub ? e.motivo : 'erro';
+      this.registraEventoSeg(req, 401, `hub-${motivo.replaceAll(' ', '-')}`);
+      responde(res, 401, {
+        erro: 'Não foi possível entrar pelo HUBBI. Feche esta tela e abra o painel de novo pelo HUBBI.',
+        publico: true,
+      });
+      return;
+    }
+    if (this.recusaLoginBarrado(req, res, identidade.email)) return;
+    this.registraLogin(req, identidade.email);
+    if (this.derrubaSessoes(identidade.email, (s) => s.via !== 'hub') > 0) {
+      this.registraEventoDeSessao(req, 'sessao_derrubada', identidade.email, 'novo-login-hubbi');
+    }
+    const agora = this.opts.agora().getTime();
+    const token = criaSessao(this.sessoes, identidade.email, this.ttlSessaoHoras, {
+      ...this.dadosDaSessaoNova(req, { nome: identidade.nome }),
+      via: 'hub',
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    responde(res, 200, {
+      token,
+      expiraEm: new Date(agora + this.ttlSessaoHoras * 3_600_000).toISOString(),
+      usuario: identidade.email,
+    });
+  }
 
   /**
    * A guarda de CSRF das rotas `/auth/*` (ver `atende()`). `true` quando não
@@ -2504,8 +2640,11 @@ export class Servidor {
    * conectado no canal de tempo real (achado da auditoria de 22/10/2026): sem dado de
    * cliente, mas recebendo os avisos e ocupando o teto de conexões.
    */
-  private derrubaSessoes(usuario: string): number {
-    const n = derrubaSessoesDe(this.sessoes, usuario);
+  private derrubaSessoes(usuario: string, soAs?: (sessao: { via?: 'hub' }) => boolean): number {
+    const n = derrubaSessoesDe(this.sessoes, usuario, soAs);
+    // Derrubada parcial (a entrada pelo HUBBI) que não derrubou nada não mexe no tempo
+    // real: as abas do HUBBI da pessoa seguem conectadas.
+    if (soAs && n === 0) return 0;
     const alvo = usuario.trim().toLowerCase();
     for (const [res, dono] of this.assinantesSSE) {
       if (dono.trim().toLowerCase() !== alvo) continue;

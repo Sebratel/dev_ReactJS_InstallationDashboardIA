@@ -141,4 +141,13 @@ CMD ["node", "--max-old-space-size=768", "--expose-gc", "backend/api/src/index.t
 FROM nginxinc/nginx-unprivileged:1.29-alpine AS web
 COPY --from=build /repo/frontend/dist /usr/share/nginx/html
 COPY nginx.web.conf /etc/nginx/conf.d/default.conf
+# Entrada pelo HUBBI (17/12/2026): o `frame-ancestors` do HTML segue o `HUB_ONLY` da stack.
+# A entrada da imagem roda o envsubst em /etc/nginx/templates e grava em /tmp (o único
+# lugar gravável: o contêiner é `read_only`). O filtro deixa o envsubst tocar só no
+# HUB_ONLY, e o padrão `false` garante que a variável sempre existe — sem ela o
+# `${HUB_ONLY}` ficaria cru no arquivo e o nginx não subiria.
+COPY nginx.web-hub.conf.template /etc/nginx/templates/hub-only.conf.template
+ENV NGINX_ENVSUBST_OUTPUT_DIR=/tmp \
+    NGINX_ENVSUBST_FILTER=^HUB_ONLY$ \
+    HUB_ONLY=false
 EXPOSE 8080

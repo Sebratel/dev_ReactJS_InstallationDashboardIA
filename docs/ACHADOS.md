@@ -18216,3 +18216,52 @@ token/senha em `backend/api/src`, Docker com `NODE_ENV: production` fixado nos d
 **Em aberto, não mexido:** `npm start` herda `NODE_ENV=development` do `.env` (nota em
 `tools/subir/src/index.ts`), e fora de produção `corpoPublico` não esconde NENHUM erro — o
 500 cru (SQL, caminho) vai ao navegador. Inofensivo enquanto só o Erick abre o localhost.
+
+## #283 — META DO MÊS mostrava 23.370.000: o DECIMAL virava texto e o pt-BR comia o ponto (14/12)
+
+Pedido do Erick: "verifique se os dados das dashboards estão batendo, ao menos números que
+não têm nenhuma aberração". O `npm run paridade` acusou 40 cards diferindo, mas 39 são
+gabarito velho — ditados em 11/08/2026, contra dado de dezembro: total acumulado crescer é o
+esperado. Um não tinha essa desculpa.
+
+**META DO MÊS = 23.370.000** e **RESTANTES = −23.369.014**, na tela, para uma meta real de
+2.337. Fator exato: 10.000.
+
+Cadeia, do banco à tela:
+
+| Etapa | O que acontece |
+|---|---|
+| `business_goals_monthly.goal_value` | `DECIMAL(12,4)`, vale `2337.0000` |
+| `mysql2` | devolve DECIMAL como **texto** (padrão do driver, para não perder precisão): `"2337.0000"` |
+| `Table.TransformColumnTypes(..., Number.Type)` | manda converter texto em número |
+| `textoParaNumero` (transform-engine), culture `pt-BR` | **ponto é separador de MILHAR**: tira os pontos, `"23370000"` |
+| card | 23.370.000 |
+
+As seis metas de jul a dez estavam infladas: 29.900.000 / 29.280.000 / 28.650.000 /
+28.920.000 / 25.830.000 / 23.370.000 — ou seja, 2.990 / 2.928 / 2.865 / 2.892 / 2.583 /
+2.337. O 2.583 é o número que o comentário da própria medida registra como o do Power BI em
+11/11/2026, o que fecha a conta.
+
+**Nasceu em 07/12/2026**, quando a meta virou mensal a pedido do Fabrício Machado: até ali
+`business_goals` guardava `INT`, e inteiro não tem ponto para o parser comer. A aba "Metas"
+sempre mostrou certo — ela lê pelo `loja-metas-maria.ts`, com `Number(goal_value)`, que não
+passa pela culture.
+
+A culture não está errada: em pt-BR ponto É milhar, e `"1.234,56"` tem de dar 1234,56.
+Errado era deixar um DECIMAL chegar como texto até ela.
+
+Correção: `decimalNumbers: true` nas opções do pool (`connectors-sql.ts`). O driver passa a
+entregar número nos dois protocolos — texto (`query`) e preparado (`execute`) — e o conversor
+de texto não roda. Double cobre `DECIMAL(12,4)` com folga (máximo 99.999.999,9999).
+
+As opções saíram de dentro do `createPool` para `opcoesDoPoolMaria`, só para `npm test`
+alcançá-las: o que erra ali erra em silêncio. `decimal-como-numero.test.ts` REPROVA com o
+valor antigo (conferido invertendo a opção), e deixa escrito, como teste, o que a regra
+pt-BR fazia com `"2337.0000"`.
+
+**Irmão do `sem-fuso.test.ts`:** mesmo formato de defeito — driver devolve texto, alguém converte
+com a convenção errada, número chega torto sem derrubar nada.
+
+**Em aberto, não mexido:** o `dbVoalle` (PostgreSQL) também devolve `NUMERIC` como texto, e
+cai no mesmo conversor. Nenhum card acusou, mas ninguém procurou: vale varrer quais colunas
+`NUMERIC` com escala > 0 entram no modelo.

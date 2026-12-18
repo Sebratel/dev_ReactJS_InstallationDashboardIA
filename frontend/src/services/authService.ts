@@ -2,6 +2,8 @@
 // propósito. Os três caminhos de login terminam igual — cookie emitido pela nossa API —
 // e é o cookie, não o token do provedor, que autentica `/api/*`.
 
+import { limpaSessaoHub } from './sessaoHub.ts';
+
 type CaminhoDeSessao = '/auth/firebase' | '/auth/google' | '/auth/interno';
 
 /** Mensagem de erro de uma resposta JSON de erro da API, com um genérico de
@@ -34,7 +36,10 @@ export const abreSessaoFirebase = (idToken: string) => abreSessao('/auth/firebas
 export const abreSessaoGoogle = (idToken: string) => abreSessao('/auth/google', { idToken });
 export const abreSessaoInterna = (token: string) => abreSessao('/auth/interno', { token });
 
-/** Apaga a sessão do lado do servidor. O cookie sai na resposta; quem chama
- *  ainda precisa tirar a tela do ar (ver `App.tsx`). */
+/** Apaga a sessão do lado do servidor. O cookie sai na resposta, e a sessão do HUBBI
+ *  sai do `sessionStorage` da aba; quem chama ainda precisa tirar a tela do ar (ver
+ *  `App.tsx`). */
 export const sai = (): Promise<void> =>
-  fetch('/auth/logout', { method: 'POST' }).then(() => undefined);
+  fetch('/auth/logout', { method: 'POST' })
+    .then(() => undefined)
+    .finally(limpaSessaoHub);

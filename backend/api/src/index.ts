@@ -26,6 +26,7 @@ import { PollerRealtime } from './poller-realtime.ts';
 import { SaudeDoRedis, semSegredo } from './saude-do-redis.ts';
 import { comoLiberar } from './porta.ts';
 import { decideLogin } from './portao-login.ts';
+import { avisosDoHub, leConfigDoHub } from './hub-sso.ts';
 import { mensagemDaConfiguracaoDeProducao, problemasDaConfiguracaoDeProducao } from './configuracao-producao.ts';
 import { criaAcesso } from './permissoes.ts';
 import { configDoAmbiente, criaPoolDeAcesso, garanteTabelas, lojaMaria } from './loja-acesso-maria.ts';
@@ -229,6 +230,14 @@ if (decisao.tipo === 'recusa') {
   process.exit(1);
 }
 const semLogin = decisao.semLogin;
+
+/**
+ * A entrada pelo HUBBI (`hub-sso.ts`). Sem as variáveis `HUB_*`, desligada — e o login
+ * segue exatamente como antes. `HUB_ONLY=true` sem segredo ou sem cartão é ignorado, com
+ * aviso, para uma variável pela metade não trancar todo mundo do lado de fora.
+ */
+const hub = leConfigDoHub(process.env);
+for (const aviso of avisosDoHub(process.env, hub)) console.warn(aviso);
 
 /**
  * Teto do cache de resultado inteiro por visual, em MB. `CACHE_VISUAL_MB=0` desliga.
@@ -497,6 +506,7 @@ const servidor = new Servidor({
   // bloco `listen 443 ssl` do nginx.conf existindo de verdade. Ver
   // `identidade.ts` e `headers-seguranca.ts`.
   ...(process.env.COOKIE_SECURE === '1' ? { cookieSecure: true } : {}),
+  ...(hub.sso ? { hub } : {}),
   // Confia no `X-Real-IP` (chave do rate limit) só quando há proxy reverso na
   // frente reescrevendo o header — senão ele é forjável e o limite é
   // contornável. Liga junto com o Nginx; ver `limitador-taxa.ts`.

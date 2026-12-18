@@ -136,6 +136,16 @@ services:
       # `observar` (padrão): a aba PERMISSÕES mostra quem a Senior barraria, sem barrar.
       # Conferido, troque para `bloquear` nas variáveis da stack.
       SENIOR_MODO: ${SENIOR_MODO:-observar}
+      # Entrada pelo HUBBI (17/12/2026, `backend/api/src/hub-sso.ts`). Vazias = desligada, e
+      # o login segue como antes. HUB_SSO_SECRET = o HUBBI_SSO_SECRET do HUBBI (32+ caracteres);
+      # HUB_APP_ID = o(s) id(s) do cartão do painel no HUBBI, separados por vírgula (ainda
+      # não existe cartão: preencher quando ele for criado). HUB_ONLY=true só vale com as
+      # duas: aí só entra quem vem do HUBBI, sem exceção de admin. Emergência:
+      # HUB_ONLY=false + redeploy. O mesmo HUB_ONLY vai para o `web` (frame-ancestors).
+      HUB_SSO_SECRET: ${HUB_SSO_SECRET:-}
+      HUB_APP_ID: ${HUB_APP_ID:-}
+      HUB_ONLY: ${HUB_ONLY:-false}
+      HUB_URL: ${HUB_URL:-https://bi.sebratel.net.br}
       # O navegador fala HTTPS com o proxy externo, que encaminha HTTP para `web`; a API
       # não tem porta publicada. Os três andam juntos e a API recusa subir se discordarem
       # (`configuracao-producao.ts`): o cookie Secure exige HTTPS no navegador, e o
@@ -335,6 +345,9 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    environment:
+      # Com `true`, o HTML sai com `frame-ancestors` liberando só o HUBBI (`nginx.web.conf`).
+      HUB_ONLY: ${HUB_ONLY:-false}
     # **0.0.0.0, não 127.0.0.1 (22/10/2026).** O proxy TLS (nginx-proxy-manager) é OUTRO
     # contêiner, em outra rede Docker: o `127.0.0.1` dele é ele mesmo, e não o host. Com
     # a porta presa ao loopback o proxy não alcançava a tela e o staging inteiro deu 502
