@@ -5,10 +5,18 @@
 // (`docs/PLANO-PADROES-FRONTEND.md`) a página foi para `pages/dashboard/DashboardPage.tsx`
 // e a lógica para hooks; aqui fica só o que decide QUAL tela aparece.
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router';
 import { perguntaSessao, useSessaoStore } from './store/sessaoStore.ts';
 import { Login } from './components/auth/Login.tsx';
+import { AcessePeloHubbi } from './components/auth/AcessePeloHubbi.tsx';
+import {
+  limpaSessaoHub,
+  pegaConfigDeEntrada,
+  retiraTokenDaUrl,
+  trocaTokenDoHub,
+  type ConfigDeEntrada,
+} from './services/sessaoHub.ts';
 import { DashboardPage } from './pages/dashboard/DashboardPage.tsx';
 import { guardaDestino, retiraDestino } from './utils/destinoDoLogin.ts';
 
@@ -18,8 +26,24 @@ export function App() {
   // fica sabendo é o `QueryCache` (`services/queryClient.ts`).
   const logado = useSessaoStore((serie) => serie.logado);
   const define = useSessaoStore((serie) => serie.define);
+  // A entrada pelo HUBBI (`services/sessaoHub.ts`): veio `?sso_token=` na URL? Troca pela
+  // sessão da aba ANTES de perguntar se há sessão. E a config diz se o login com Google
+  // existe (`hubOnly` = só o HUBBI).
+  const [entrada, defineEntrada] = useState<{
+    config: ConfigDeEntrada;
+    erroHub: string | null;
+  } | null>(null);
   useEffect(() => {
-    void perguntaSessao().then(define);
+    const token = retiraTokenDaUrl();
+    void Promise.all([
+      pegaConfigDeEntrada(),
+      token ? trocaTokenDoHub(token) : Promise.resolve(null),
+    ])
+      .then(([config, erroHub]) => {
+        defineEntrada({ config, erroHub });
+        return perguntaSessao();
+      })
+      .then(define);
   }, [define]);
 
   // O login não mostra `?pagina=` na barra: o destino espera guardado e volta depois
@@ -28,13 +52,24 @@ export function App() {
     if (logado === false) guardaDestino();
   }, [logado]);
 
+  // Sem sessão, a da aba (se houver) já não vale: fora, para o próximo pedido não levá-la.
+  useEffect(() => {
+    if (logado === false) limpaSessaoHub();
+  }, [logado]);
+
   // A resposta leva milissegundos; até lá, fundo vazio em vez de piscar o login.
-  if (logado === null) return null;
+  if (logado === null || entrada === null) return null;
 
   // Sem sessão válida, a tela inteira vira o login — nenhum outro estado (esqueleto,
   // erro, dashboard) faz sentido enquanto isso for verdade, e recarregar depois de
   // logar é de propósito: mais simples e mais confiável do que tentar reencaixar cada
   // efeito que já falhou.
+  // HUB_ONLY: nada de login com Google — a aba solta, a sessão vencida e o token recusado
+  // caem aqui.
+  if (!logado && entrada.config.hubOnly) {
+    return <AcessePeloHubbi hubUrl={entrada.config.hubUrl} motivo={entrada.erroHub} />;
+  }
+
   if (!logado) {
     return <Login aoLogar={() => window.location.replace(retiraDestino())} />;
   }

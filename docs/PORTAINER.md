@@ -98,6 +98,32 @@ mesmo, então não há tag para olhar.
 
 O contrato de proxy TLS, cabeçalhos e HSTS está em `nginx.conf`.
 
+## Só pelo HUBBI (`HUB_ONLY`)
+
+Desde 17/12/2026 o painel sabe abrir só quando o HUBBI (`https://bi.sebratel.net.br`) o
+abre — o mesmo modelo dos sistemas do Hub Apps. O código está em
+`backend/api/src/hub-sso.ts` e `frontend/src/services/sessaoHub.ts`.
+
+| Variável | O que é |
+|---|---|
+| `HUB_SSO_SECRET` | o mesmo valor do `HUBBI_SSO_SECRET` do HUBBI (32+ caracteres) |
+| `HUB_APP_ID` | id(s) do cartão do painel no HUBBI, separados por vírgula. **Ainda não existe cartão**: preencha quando ele for criado |
+| `HUB_ONLY` | `true` só vale com as duas acima; sem elas é ignorado (com aviso no log) |
+| `HUB_URL` | link do botão "Abrir o HUBBI" (padrão `https://bi.sebratel.net.br`) |
+
+- **Sem as variáveis, nada muda**: login com Google/Firebase como sempre.
+- Com segredo + cartão e `HUB_ONLY=false`: as duas entradas valem.
+- Com `HUB_ONLY=true`: `/auth/google`, `/auth/firebase` e `/auth/interno` respondem 403, sessão
+  antiga (cookie) é ignorada, e não há exceção para admin. Porta de emergência:
+  `HUB_ONLY=false` + redeploy.
+- A sessão do HUBBI é **da aba** (`sessionStorage` + `Authorization`), não cookie: colar o
+  endereço numa aba nova cai em "Acesse pelo HUBBI". A aba que o próprio HUBBI abriu com o
+  token (link http, fora do iframe) entra normalmente e sobrevive ao F5.
+- O `web` recebe o mesmo `HUB_ONLY`: com `true`, o HTML sai com
+  `frame-ancestors 'self' https://bi.sebratel.net.br http://186.219.134.246:3011`.
+- O iframe do HUBBI é https: o painel precisa estar no endereço https do proxy (um iframe
+  http dentro de página https é bloqueado pelo navegador).
+
 ## Bancos
 
 A `api` e o `refresh` conectam no Voalle e no MariaDB **sem TLS**, como o Comercial e as

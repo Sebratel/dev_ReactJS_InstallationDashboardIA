@@ -24,6 +24,8 @@
 // não tem como ser testado sem subir tudo. A decisão é pura: entra ambiente,
 // saem três estados. `test/portao-login.test.ts` cobre as duas recusas.
 
+import { leConfigDoHub } from './hub-sso.ts';
+
 export type DecisaoLogin =
   | { tipo: 'exige-credencial'; semLogin: false }
   | { tipo: 'sem-login-declarado'; semLogin: true }
@@ -41,7 +43,10 @@ export function decideLogin(
   env: Record<string, string | undefined>,
   argv: readonly string[] = [],
 ): DecisaoLogin {
-  const semLogin = env.SEM_LOGIN === '1' || argv.includes('--sem-login');
+  // HUB_ONLY (`hub-sso.ts`) desliga o modo sem login: o que o HUBBI fechou, um
+  // `SEM_LOGIN=1` esquecido nas variáveis não reabre.
+  const hub = leConfigDoHub(env);
+  const semLogin = !hub.only && (env.SEM_LOGIN === '1' || argv.includes('--sem-login'));
   // `Boolean` e não `!== undefined`: string vazia é o caso REAL do `.env` deste
   // projeto, e era exatamente ela que fazia o portão falhar aberto.
   // Desde 16/09/2026 há DOIS provedores possíveis, e qualquer um deles conta
@@ -53,7 +58,8 @@ export function decideLogin(
   // variável — e esta guarda recusaria subir uma stack perfeitamente
   // autenticada, o que empurra quem estiver de plantão para `SEM_LOGIN=1`.
   // Trava que atrapalha o caso certo acaba desligada.
-  const temClientId = Boolean(env.GOOGLE_CLIENT_ID) || Boolean(env.FIREBASE_PROJECT_ID);
+  // A entrada pelo HUBBI (segredo + cartão) também é provedor.
+  const temClientId = Boolean(env.GOOGLE_CLIENT_ID) || Boolean(env.FIREBASE_PROJECT_ID) || hub.sso;
   const producao = env.NODE_ENV === 'production';
 
   if (semLogin && producao) {
