@@ -49,7 +49,7 @@ export const FONTES: readonly (readonly [string, readonly string[]])[] = [
     'Agenda de campo',
     ['field-agenda', 'field-agenda-slot', 'base-categorias-field', 'backlog-agendado-futuro'],
   ],
-  ['Produtividade', ['protocolos-produtividade', 'protocolos-auxiliares']],
+  ['Produtividade', ['protocolos-produtividade']],
 ];
 
 // Os dois cards que a spec da CAPA traz — data e hora mais recentes de `HORA ATUALIZADO`.

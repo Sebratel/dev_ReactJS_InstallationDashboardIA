@@ -1,0 +1,146 @@
+# MANTIDO POR HUMANOS — tabelas que o REFRESH baixa prontas do Data Hub
+# (backend/packages/snapshot/src/datahub.ts; docs/DECISAO-DATAHUB.md).
+#
+# Para estas queries o refresh NÃO roda SQL, M nem DAX: baixa o conjunto calculado
+# do Data Hub pela API pública (token em DATAHUB_TOKEN), confere e grava o snapshot no
+# MESMO formato de antes. A fonte ao vivo da API (`ao-vivo.yaml`) não muda: continua
+# com o SQL e o M da spec, em recortes pequenos no Voalle.
+#
+# O SQL de cada conjunto está versionado em `docs/sql/datahub/` e foi conferido contra
+# o materializador da dash, linha a linha, antes de entrar aqui.
+#
+# `colunas`: nome (como o conjunto entrega), na ORDEM do snapshot, com o tipo que a
+# camada M produzia — texto, numero, data (meia-noite UTC), data_hora, hora (Date
+# sobre 1899-12-30, convenção do Power BI) e hora_texto (hora guardada como texto no
+# formato do Postgres). As colunas calculadas do modelo também vêm prontas: o
+# materializador só as copia (`columnValue` devolve o valor que já está na linha).
+#
+# Travas (qualquer uma mantém o snapshot anterior e acusa a falha):
+#   idade_maxima_min — `_ATUALIZADO_EM` do conjunto mais velho que isto;
+#   variacao_maxima  — linhas fora desta variação contra o snapshot anterior
+#                      (livre na virada do ano: as queries recortam por ano);
+#   download incompleto, coluna ausente ou valor fora do tipo.
+#
+# VOLTAR AO SQL/M DE SEMPRE sem deploy: `DATAHUB_REFRESH=desligado` no ambiente do
+# refresh, ou `ligado: false` aqui.
+formato: 1
+ligado: true
+
+consultas:
+  protocolos-geral:
+    conjunto: prata-protocolos-geral
+    idade_maxima_min: 120
+    variacao_maxima: 0.10
+    colunas:
+      - { nome: "SOLICITACAO", tipo: texto }
+      - { nome: "N°PROTOCOLO", tipo: texto }
+      - { nome: "DATA AGENDA", tipo: data }
+      - { nome: "DATA CRIADO", tipo: data }
+      - { nome: "DATA ENCERRADO", tipo: data }
+      - { nome: "STATUS", tipo: texto }
+      - { nome: "CIDADE", tipo: texto }
+      - { nome: "BAIRRO", tipo: texto }
+      - { nome: "RUA", tipo: texto }
+      - { nome: "NUMERO PATRIMÔNIO", tipo: texto }
+      - { nome: "TELEFONE", tipo: texto }
+      - { nome: "CLIENTE", tipo: texto }
+      - { nome: "EQUIPE", tipo: texto }
+      - { nome: "LATITUDE", tipo: texto }
+      - { nome: "LONGITUDE", tipo: texto }
+      - { nome: "RESPONSÁVEL", tipo: texto }
+      - { nome: "TIPO DE PROTOCOLO", tipo: texto }
+      - { nome: "PONTO DE ACESSO", tipo: texto }
+      - { nome: "POP", tipo: texto }
+      - { nome: "VLAN", tipo: texto }
+      - { nome: "SLOT", tipo: texto }
+      - { nome: "PORTA", tipo: texto }
+      - { nome: "CTO", tipo: texto }
+      - { nome: "STATUS CONTRATO", tipo: texto }
+      - { nome: "ESTAGIO CONTRATO", tipo: texto }
+      - { nome: "NUMERO CONTRATO", tipo: texto }
+      - { nome: "ITEM", tipo: texto }
+      - { nome: "CONTEXTO", tipo: texto }
+      - { nome: "PROBLEMA", tipo: texto }
+      - { nome: "OLT", tipo: texto }
+      - { nome: "EQUIPAMENTO", tipo: texto }
+      - { nome: "USUÁRIO", tipo: texto }
+      - { nome: "CRIADO POR", tipo: texto }
+      - { nome: "STATUS FINANCEIRO", tipo: texto }
+      - { nome: "PLANO", tipo: texto }
+      - { nome: "HORA CRIADO", tipo: hora }
+      - { nome: "SIGLA CIDADE", tipo: texto }
+      - { nome: "INDICE 2", tipo: texto }
+      - { nome: "HORA AGENDA", tipo: hora }
+      - { nome: "DATA ALOCAÇÃO", tipo: data }
+      - { nome: "TÉCNICO INSTALAÇÃO", tipo: texto }
+      - { nome: "POSIÇÃO", tipo: texto }
+      - { nome: "HR. ALOCAÇÃO", tipo: hora }
+      - { nome: "TÉCNICO TROCA", tipo: texto }
+      - { nome: "DATA DA TROCA", tipo: data }
+      - { nome: "TÉCNICO 1", tipo: texto }
+      - { nome: "DATA FINAL", tipo: data }
+      - { nome: "TÉCNICO 2", tipo: texto }
+      - { nome: "GERENTE/SUPERVISOR", tipo: texto }
+      - { nome: "TECNICOS AUXILIARES.AUXILIAR", tipo: texto }
+      - { nome: "GRUPO", tipo: texto }
+      - { nome: "CONDICAO ITEM", tipo: texto }
+      - { nome: "EQUIPES TEMPORARIAS", tipo: texto }
+      - { nome: "CONTAGEM", tipo: numero }
+      - { nome: "TURNO", tipo: texto }
+      - { nome: "TMA", tipo: texto }
+      - { nome: "TMA_DIAS", tipo: numero }
+      - { nome: "TMA_HORA_AGENDA", tipo: texto }
+      - { nome: "STATUS PROTOCOLO", tipo: texto }
+      - { nome: "DATA INSTALAÇÃO", tipo: data }
+      - { nome: "TURNO ALOCADO", tipo: texto }
+      - { nome: "instalador_Unificado", tipo: texto }
+  protocolos-produtividade:
+    conjunto: prata-protocolos-produtividade
+    idade_maxima_min: 120
+    variacao_maxima: 0.10
+    colunas:
+      - { nome: "SOLICITACAO", tipo: texto }
+      - { nome: "N°PROTOCOLO", tipo: texto }
+      - { nome: "CLIENTE", tipo: texto }
+      - { nome: "STATUS", tipo: texto }
+      - { nome: "TIPO DE PROTOCOLO", tipo: texto }
+      - { nome: "EQUIPE", tipo: texto }
+      - { nome: "NUMERO CONTRATO", tipo: texto }
+      - { nome: "STATUS CONTRATO", tipo: texto }
+      - { nome: "ESTAGIO CONTRATO", tipo: texto }
+      - { nome: "STATUS FINANCEIRO", tipo: texto }
+      - { nome: "CRIADO POR", tipo: texto }
+      - { nome: "SLOT", tipo: texto }
+      - { nome: "PORTA", tipo: texto }
+      - { nome: "DATA CRIADO", tipo: data }
+      - { nome: "DATA ENCERRADO", tipo: data }
+      - { nome: "DATA AGENDA", tipo: data }
+      - { nome: "HORA CRIADO", tipo: hora_texto }
+      - { nome: "HORA AGENDA", tipo: hora_texto }
+      - { nome: "CIDADE", tipo: texto }
+      - { nome: "BAIRRO", tipo: texto }
+      - { nome: "SIGLA CIDADE", tipo: texto }
+      - { nome: "INDICE 2", tipo: texto }
+      - { nome: "RESPONSÁVEL", tipo: texto }
+      - { nome: "PONTO DE ACESSO", tipo: texto }
+      - { nome: "ITEM", tipo: texto }
+      - { nome: "CONTEXTO", tipo: texto }
+      - { nome: "PROBLEMA", tipo: texto }
+      - { nome: "OLT", tipo: texto }
+      - { nome: "EQUIPAMENTO", tipo: texto }
+      - { nome: "POP", tipo: texto }
+      - { nome: "VLAN", tipo: texto }
+      - { nome: "CTO", tipo: texto }
+      - { nome: "DATA ALOCAÇÃO", tipo: data }
+      - { nome: "HR. ALOCAÇÃO", tipo: hora_texto }
+      - { nome: "POSIÇÃO", tipo: texto }
+      - { nome: "TÉCNICO INSTALAÇÃO", tipo: texto }
+      - { nome: "TÉCNICO TROCA", tipo: texto }
+      - { nome: "DATA DA TROCA", tipo: data }
+      - { nome: "DATA FINAL", tipo: data }
+      - { nome: "TECNICOS AUXILIARES.AUXILIAR", tipo: texto }
+      - { nome: "INSTALADOR", tipo: texto }
+      - { nome: "GESTOR", tipo: texto }
+      - { nome: "DATA INSTALAÇÃO", tipo: data }
+      - { nome: "INSTALADOR_PAD", tipo: texto }
+      - { nome: "instalador_Unificado", tipo: texto }

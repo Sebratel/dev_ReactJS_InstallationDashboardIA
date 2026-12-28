@@ -23,17 +23,20 @@ import {
   leConfigDaSentinela,
 } from '../src/poller-realtime.ts';
 
+// A query de exemplo era `protocolos-auxiliares` até 28/12/2026, quando ela saiu do poller
+// (docs/DECISAO-DATAHUB.md: a tabela não está no modelo). `protocolos-telefonia` tem a
+// mesma chave (SOLICITACAO) e o mesmo `a.modified >= :desde` — ver realtime-poll.yaml.
 const CFG = {
   chave: ['SOLICITACAO'],
   marca: ['DATA CRIADO', 'DATA ENCERRADO'],
   margemSegundos: 30,
 };
 
-test('leConfigDePoll: backend/specs/_catalog/realtime-poll.yaml existe e declara protocolos-auxiliares', () => {
+test('leConfigDePoll: backend/specs/_catalog/realtime-poll.yaml existe e declara protocolos-telefonia', () => {
   const cfgs = leConfigDePoll('backend/specs');
-  assert.ok(cfgs.has('protocolos-auxiliares'));
-  const c = cfgs.get('protocolos-auxiliares')!;
-  assert.equal(c.tabela, 'PROTOCOLOS AUXILIARES');
+  assert.ok(cfgs.has('protocolos-telefonia'));
+  const c = cfgs.get('protocolos-telefonia')!;
+  assert.equal(c.tabela, 'PROTOCOLOS TELEFONIA');
   assert.ok(c.intervaloMs > 0);
   assert.deepEqual(c.chave, ['SOLICITACAO']);
 });
@@ -224,7 +227,7 @@ test('PollerRealtime: tentaAgora costura o SQL, passa :desde como parâmetro, e 
       mudancas++;
     },
   });
-  await p.tentaAgora('protocolos-auxiliares');
+  await p.tentaAgora('protocolos-telefonia');
   assert.equal(fake.chamadas.length, 1);
   assert.match(fake.chamadas[0]!.text, /a\.modified >= \$1/);
   assert.equal(fake.chamadas[0]!.values[0], '2026-09-03 10:00:00.000');
@@ -245,9 +248,9 @@ test('PollerRealtime: uma linha nova dispara aoMudar e entra no overlay', async 
       recebido = [tabela, query];
     },
   });
-  await p.tentaAgora('protocolos-auxiliares');
-  assert.deepEqual(recebido, ['PROTOCOLOS AUXILIARES', 'protocolos-auxiliares']);
-  const ov = p.overlay('PROTOCOLOS AUXILIARES');
+  await p.tentaAgora('protocolos-telefonia');
+  assert.deepEqual(recebido, ['PROTOCOLOS TELEFONIA', 'protocolos-telefonia']);
+  const ov = p.overlay('PROTOCOLOS TELEFONIA');
   assert.equal(ov?.linhas.length, 1);
   assert.equal(ov?.linhas[0]!.solicitacao, 'A'); // chave normalizada, como Dataset espera
 });
@@ -264,14 +267,14 @@ test('PollerRealtime: erro na busca não lança — anuncia e mantém o delta in
     agora: () => new Date('2026-09-03T10:00:00Z'),
     anuncia: () => {},
   });
-  await assert.doesNotReject(() => p.tentaAgora('protocolos-auxiliares'));
-  assert.deepEqual(p.overlay('PROTOCOLOS AUXILIARES')?.linhas, []);
+  await assert.doesNotReject(() => p.tentaAgora('protocolos-telefonia'));
+  assert.deepEqual(p.overlay('PROTOCOLOS TELEFONIA')?.linhas, []);
 });
 
 test('PollerRealtime.overlays(): tabela sem mudança nenhuma ainda fica de fora do Map', async () => {
   const fake = poolDeMentira([]);
   const p = new PollerRealtime({ cobertoAte: () => null, specsDir: 'backend/specs', pool: fake.pool, agora: () => new Date('2026-09-03T10:00:00Z'), anuncia: () => {} });
-  await p.tentaAgora('protocolos-auxiliares');
+  await p.tentaAgora('protocolos-telefonia');
   assert.equal(p.overlays().size, 0, 'delta vazio não deveria entrar no Map que vai para carrega()');
 });
 
@@ -284,11 +287,11 @@ test('PollerRealtime.overlays(): tabela com delta entra, chaveada pelo nome norm
     { SOLICITACAO: 'A', 'DATA CRIADO': new Date('2026-09-03T09:00:00Z'), 'DATA ENCERRADO': new Date('2026-09-03T09:59:00Z') },
   ]);
   const p = new PollerRealtime({ cobertoAte: () => null, specsDir: 'backend/specs', pool: fake.pool, agora: () => new Date('2026-09-03T10:00:00Z'), anuncia: () => {} });
-  await p.tentaAgora('protocolos-auxiliares');
+  await p.tentaAgora('protocolos-telefonia');
   const ovs = p.overlays();
   assert.equal(ovs.size, 1);
-  const ov = ovs.get('protocolos auxiliares'); // normalizeName minúsculo, sem duplo espaço
-  assert.ok(ov, `esperava a chave normalizada de 'PROTOCOLOS AUXILIARES', achei: ${[...ovs.keys()]}`);
+  const ov = ovs.get('protocolos telefonia'); // normalizeName minúsculo, sem duplo espaço
+  assert.ok(ov, `esperava a chave normalizada de 'PROTOCOLOS TELEFONIA', achei: ${[...ovs.keys()]}`);
   // Clonável por estrutura: é isto que faz o overlay chegar do outro lado da
   // worker. Um campo novo que não sobreviva a esta linha quebra a F1 em silêncio.
   assert.doesNotThrow(() => structuredClone(ov!), 'o overlay tem de atravessar postMessage');
@@ -338,9 +341,9 @@ test(`PollerRealtime: a mesma linha em duas voltas dispara aoMudar UMA vez`, asy
     anuncia: () => {},
     aoMudar: () => { mudancas++; },
   });
-  await p.tentaAgora(`protocolos-auxiliares`);
-  await p.tentaAgora(`protocolos-auxiliares`);
-  await p.tentaAgora(`protocolos-auxiliares`);
+  await p.tentaAgora(`protocolos-telefonia`);
+  await p.tentaAgora(`protocolos-telefonia`);
+  await p.tentaAgora(`protocolos-telefonia`);
   assert.equal(fake.chamadas.length, 3, `rebuscar continua certo — é a folga contra relógio torto`);
   assert.equal(mudancas, 1, `anunciar a rebusca é que não era`);
 });
@@ -390,8 +393,8 @@ test(`PollerRealtime.estado(): o poller calado prova que está vivo`, async () =
     agora: () => new Date(`2026-09-03T10:00:00Z`),
     anuncia: () => {},
   });
-  await p.tentaAgora(`protocolos-auxiliares`);
-  await p.tentaAgora(`protocolos-auxiliares`);
+  await p.tentaAgora(`protocolos-telefonia`);
+  await p.tentaAgora(`protocolos-telefonia`);
   const e = p.estado();
   assert.equal(e.voltas, 2, `as duas voltas aconteceram`);
   assert.equal(e.mudancas, 1);
@@ -410,10 +413,10 @@ test(`PollerRealtime.estado(): cada query diz até quando o dado está conferido
     agora: () => new Date(`2026-09-03T10:00:00Z`),
     anuncia: () => {},
   });
-  const antes = p.estado().porQuery.find((q) => q.query === `protocolos-auxiliares`)!;
+  const antes = p.estado().porQuery.find((q) => q.query === `protocolos-telefonia`)!;
   assert.equal(antes.confirmadoEm, null, `sem volta, nada conferido`);
-  await p.tentaAgora(`protocolos-auxiliares`);
-  const depois = p.estado().porQuery.find((q) => q.query === `protocolos-auxiliares`)!;
+  await p.tentaAgora(`protocolos-telefonia`);
+  const depois = p.estado().porQuery.find((q) => q.query === `protocolos-telefonia`)!;
   assert.equal(depois.confirmadoEm, `2026-09-03T10:00:00.000Z`, `volta sem mudança também confere`);
 });
 
@@ -424,7 +427,7 @@ test(`PollerRealtime.estado(): erro na busca vira contagem e motivo`, async () =
     agora: () => new Date(`2026-09-03T10:00:00Z`),
     anuncia: () => {},
   });
-  await p.tentaAgora(`protocolos-auxiliares`);
+  await p.tentaAgora(`protocolos-telefonia`);
   const e = p.estado();
   assert.equal(e.erros, 1);
   assert.match(e.ultimoErro ?? ``, /ECONNRESET/);
@@ -446,11 +449,11 @@ test(`PollerRealtime.estado(): volta disparada com a anterior em voo conta como 
     agora: () => new Date(`2026-09-03T10:00:00Z`),
     anuncia: () => {},
   });
-  const primeira = p.tentaAgora(`protocolos-auxiliares`);
-  await p.tentaAgora(`protocolos-auxiliares`);
+  const primeira = p.tentaAgora(`protocolos-telefonia`);
+  await p.tentaAgora(`protocolos-telefonia`);
   solta();
   await primeira;
-  const q = p.estado().porQuery.find((x) => x.query === `protocolos-auxiliares`)!;
+  const q = p.estado().porQuery.find((x) => x.query === `protocolos-telefonia`)!;
   assert.equal(q.puladas, 1);
   assert.equal(q.voltas, 1);
 });
@@ -475,9 +478,9 @@ test(`PollerRealtime.estado(): volta que atravessa uma suspensão NÃO conta com
       agora: () => new Date(`2026-09-03T10:00:00Z`),
       anuncia: () => {},
     });
-    await p.tentaAgora(`protocolos-auxiliares`);
-    await p.tentaAgora(`protocolos-auxiliares`);
-    const q = p.estado().porQuery.find((x) => x.query === `protocolos-auxiliares`)!;
+    await p.tentaAgora(`protocolos-telefonia`);
+    await p.tentaAgora(`protocolos-telefonia`);
+    const q = p.estado().porQuery.find((x) => x.query === `protocolos-telefonia`)!;
     assert.equal(q.suspensas, 1);
     assert.equal(q.voltas, 2, 'a volta continua contada; só o tempo dela sai do banco');
     assert.ok(q.bancoMsMax < 60_000, `bancoMsMax ${q.bancoMsMax}`);
@@ -498,11 +501,11 @@ test(`PollerRealtime.estado(): o tempo dormindo não entra no denominador do "po
     agora: () => new Date(agora),
     anuncia: () => {},
   });
-  for (let i = 0; i < 6; i++) { await p.tentaAgora(`protocolos-auxiliares`); agora += 30_000; } // 3 min acordado
-  const acordado = p.estado().porQuery.find((x) => x.query === `protocolos-auxiliares`)!.bancoMsPorHora;
+  for (let i = 0; i < 6; i++) { await p.tentaAgora(`protocolos-telefonia`); agora += 30_000; } // 3 min acordado
+  const acordado = p.estado().porQuery.find((x) => x.query === `protocolos-telefonia`)!.bancoMsPorHora;
   agora += 2 * 3600_000; // dorme 2 h
-  await p.tentaAgora(`protocolos-auxiliares`);
-  const depois = p.estado().porQuery.find((x) => x.query === `protocolos-auxiliares`)!.bancoMsPorHora;
+  await p.tentaAgora(`protocolos-telefonia`);
+  const depois = p.estado().porQuery.find((x) => x.query === `protocolos-telefonia`)!.bancoMsPorHora;
   // Com "agora − início", 2 h a mais no denominador derrubariam o número a ~1/20.
   assert.ok(depois > acordado / 3, `acordado ${acordado}, depois de dormir ${depois}`);
 });
@@ -517,17 +520,17 @@ test(`PollerRealtime.estado(): tempo de banco por query e somado por hora`, asyn
     agora: () => new Date(`2026-09-03T10:00:00Z`),
     anuncia: () => {},
   });
-  await p.tentaAgora(`protocolos-auxiliares`);
-  await p.tentaAgora(`protocolos-auxiliares`);
+  await p.tentaAgora(`protocolos-telefonia`);
+  await p.tentaAgora(`protocolos-telefonia`);
   const e = p.estado();
-  const q = e.porQuery.find((x) => x.query === `protocolos-auxiliares`)!;
+  const q = e.porQuery.find((x) => x.query === `protocolos-telefonia`)!;
   assert.equal(q.voltas, 2);
   assert.ok(q.bancoMsMedio >= 20, `a consulta de 25 ms tem de aparecer: ${q.bancoMsMedio}`);
   assert.ok(q.bancoMsMax >= q.bancoMsMedio);
   // Relógio parado: a vigília vale o piso de 1 min, então por hora = 60× o somado.
   assert.ok(q.bancoMsPorHora >= 2 * 20 * 60, `${q.bancoMsPorHora}`);
   assert.ok(e.bancoMinPorHora > 0);
-  const quieta = e.porQuery.find((x) => x.query !== `protocolos-auxiliares`)!;
+  const quieta = e.porQuery.find((x) => x.query !== `protocolos-telefonia`)!;
   assert.equal(quieta.voltas, 0, `query que não rodou aparece zerada, não some`);
 });
 
@@ -546,9 +549,9 @@ test(`PollerRealtime: a primeira busca parte da carga em disco, no relógio do b
     cobertoAte: () => Date.parse(`2026-09-03T06:00:00Z`), // carga das 03:00 (real 06:00Z)
     anuncia: () => {},
   });
-  await p.tentaAgora(`protocolos-auxiliares`);
+  await p.tentaAgora(`protocolos-telefonia`);
   assert.equal(fake.chamadas[0]!.values[0], `2026-09-03 03:00:00.000`, `das 03:00 de parede, não das 06:00 nem das 14:00`);
-  await p.tentaAgora(`protocolos-auxiliares`);
+  await p.tentaAgora(`protocolos-telefonia`);
   assert.equal(fake.chamadas[1]!.values[0], `2026-09-03 03:00:00.000`, `sem linha nova, desde não anda — nem volta`);
 });
 
@@ -563,8 +566,8 @@ test(`PollerRealtime: recuar não muda o corte — linha do disco na janela não
     cobertoAte: () => Date.parse(`2026-09-03T03:00:00Z`),
     anuncia: () => {},
   });
-  await p.tentaAgora(`protocolos-auxiliares`);
-  const ov = p.overlay(`PROTOCOLOS AUXILIARES`)!;
+  await p.tentaAgora(`protocolos-telefonia`);
+  const ov = p.overlay(`PROTOCOLOS TELEFONIA`)!;
   assert.equal(ov.corte.toISOString(), `2026-09-03T14:00:00.000Z`, `o corte é a subida, não a carga`);
   // B mudou às 10:00 no disco e não voltou na busca: com corte nas 03:00 seria apagada.
   const b = { solicitacao: `B`, [`data criado`]: new Date(`2026-09-03T10:00:00Z`), [`data encerrado`]: null };
@@ -580,7 +583,7 @@ test(`PollerRealtime: disco velho demais recua só RECUO_MAXIMO_MS; sem manifest
     agora: () => new Date(`2026-09-10T12:00:00Z`),
     cobertoAte: () => Date.parse(`2026-09-01T00:00:00Z`),
     anuncia: () => {},
-  }).tentaAgora(`protocolos-auxiliares`);
+  }).tentaAgora(`protocolos-telefonia`);
   assert.equal(velho.chamadas[0]!.values[0], paraParametroSemFuso(new Date(Date.parse(`2026-09-10T12:00:00Z`) - RECUO_MAXIMO_MS)));
 
   const sem = poolDeMentira([]);
@@ -590,7 +593,7 @@ test(`PollerRealtime: disco velho demais recua só RECUO_MAXIMO_MS; sem manifest
     agora: () => new Date(`2026-09-10T12:00:00Z`),
     cobertoAte: () => null,
     anuncia: () => {},
-  }).tentaAgora(`protocolos-auxiliares`);
+  }).tentaAgora(`protocolos-telefonia`);
   assert.equal(sem.chamadas[0]!.values[0], `2026-09-10 12:00:00.000`);
 });
 
@@ -598,8 +601,9 @@ test(`PollerRealtime: disco velho demais recua só RECUO_MAXIMO_MS; sem manifest
 
 test(`PollerRealtime.estado(): atraso do fato no relógio do banco — 30 s, com o banco em −3 h`, async () => {
   const fake = poolDeMentira([
-    // marca na convenção parseSemFuso: 09:59:30 "de parede", dígitos em UTC
-    { SOLICITACAO: `A`, [`DATA CRIADO`]: new Date(`2026-09-03T09:00:00Z`), [`DATA ENCERRADO`]: new Date(`2026-09-03T09:59:30Z`) },
+    // marca na convenção parseSemFuso: 09:59:30 "de parede", dígitos em UTC. "DATA
+    // ENCERRRADO" com três R: é o nome da marca de `protocolos-telefonia` (realtime-poll.yaml).
+    { SOLICITACAO: `A`, [`DATA CRIADO`]: new Date(`2026-09-03T09:00:00Z`), [`DATA ENCERRRADO`]: new Date(`2026-09-03T09:59:30Z`) },
   ]);
   const p = new PollerRealtime({
     specsDir: `backend/specs`,
@@ -609,8 +613,8 @@ test(`PollerRealtime.estado(): atraso do fato no relógio do banco — 30 s, com
     cobertoAte: () => null,
     anuncia: () => {},
   });
-  await p.tentaAgora(`protocolos-auxiliares`);
-  const q = p.estado().porQuery.find((x) => x.query === `protocolos-auxiliares`)!;
+  await p.tentaAgora(`protocolos-telefonia`);
+  const q = p.estado().porQuery.find((x) => x.query === `protocolos-telefonia`)!;
   assert.deepEqual(q.atrasoDoFato, { n: 1, medianoMs: 30_000, maxMs: 30_000 });
 });
 
@@ -627,8 +631,8 @@ test(`PollerRealtime.estado(): mudança com marca de dias atrás não entra no a
     cobertoAte: () => null,
     anuncia: () => {},
   });
-  await p.tentaAgora(`protocolos-auxiliares`);
-  const q = p.estado().porQuery.find((x) => x.query === `protocolos-auxiliares`)!;
+  await p.tentaAgora(`protocolos-telefonia`);
+  const q = p.estado().porQuery.find((x) => x.query === `protocolos-telefonia`)!;
   assert.equal(p.estado().mudancas, 1, `a mudança foi anunciada`);
   assert.deepEqual(q.atrasoDoFato, { n: 0, medianoMs: null, maxMs: null });
 });
@@ -661,12 +665,12 @@ test('PollerRealtime: em produção a vigília parte do relógio do banco, não 
     anuncia: () => {},
     cobertoAte: () => null,
   });
-  await p.tentaAgora('protocolos-auxiliares');
+  await p.tentaAgora('protocolos-telefonia');
   assert.equal(chamadas.length, 2);
   assert.match(chamadas[0]!.text, /LOCALTIMESTAMP/);
   assert.equal(chamadas[1]!.values[0], '2026-10-02 09:45:00.000');
   // Só na primeira volta: a segunda já não pergunta o relógio.
-  await p.tentaAgora('protocolos-auxiliares');
+  await p.tentaAgora('protocolos-telefonia');
   assert.equal(chamadas.filter((c) => /LOCALTIMESTAMP/.test(c.text)).length, 1);
 });
 
@@ -688,7 +692,7 @@ test('sentinela: toda query vigiada só tem `a.modified >= :desde`, e todo tipo 
   const vigiadas = [...leConfigDePoll('backend/specs').values()].filter((c) => c.sentinela);
   assert.deepEqual(
     vigiadas.map((c) => c.query).sort(),
-    ['protocolos-auxiliares', 'protocolos-telefonia', 'retorno-prioritario', 'tecnicos-auxiliares', 'troca-endereco'],
+    ['protocolos-telefonia', 'retorno-prioritario', 'tecnicos-auxiliares', 'troca-endereco'],
   );
   for (const c of vigiadas) {
     const para = c.costura!.map((x) => x.para).join('\n');
@@ -708,16 +712,6 @@ test('sentinela: toda query vigiada só tem `a.modified >= :desde`, e todo tipo 
     }
     assert.ok(tipos.size + c.sentinela!.tiposDeTarefa.length > 0, `${c.query}: a guarda achou o filtro`);
   }
-});
-
-test('protocolos-auxiliares: a volta restringe `alocacao` e `troca` às solicitações dela (B.1d, #202)', async () => {
-  const fake = poolDeMentira([]);
-  const p = new PollerRealtime({ cobertoAte: () => null, specsDir: 'backend/specs', pool: fake.pool, agora: () => new Date('2026-10-09T17:00:00Z'), anuncia: () => {} });
-  await p.tentaAgora('protocolos-auxiliares');
-  const sql = fake.chamadas[0]!.text;
-  assert.match(sql, /a\.title IN \(SELECT "SOLICITACAO" FROM base\)/);
-  assert.match(sql, /ai\.protocol IN \(SELECT "N°PROTOCOLO" FROM base\)/);
-  assert.equal(sql.match(/\$1/g)?.length, 1, 'o recorte por :desde continua um só');
 });
 
 test('escopoCasa: por tipo de protocolo ou por tipo de tarefa', () => {

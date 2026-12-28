@@ -307,7 +307,8 @@ test('a rota /api/saude expõe refresh.queries[] com status e idade (Contrato A2
     // nos logs e no refresh-status.json, nunca no navegador.
     // Exemplos do `frio` desde a reorganização de 02/10/2026 (`refresh.yaml`): as 8 do
     // poller. `field-agenda-slot` e `protocolos-produtividade` eram os exemplos e saíram dele.
-    const aux = j.refresh.queries.find((q: any) => q.id === 'protocolos-auxiliares');
+    // `protocolos-auxiliares` era o exemplo e saiu do frio em 28/12/2026 (docs/DECISAO-DATAHUB.md).
+    const aux = j.refresh.queries.find((q: any) => q.id === 'protocolos-telefonia');
     assert.ok(aux);
     assert.equal(aux.status, 'falhou');
     assert.equal(aux.erro, undefined);
