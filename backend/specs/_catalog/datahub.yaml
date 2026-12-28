@@ -28,7 +28,7 @@ ligado: true
 
 consultas:
   protocolos-geral:
-    conjunto: prata-protocolos-geral
+    conjunto: prata_protocolos_geral
     idade_maxima_min: 120
     variacao_maxima: 0.10
     colunas:
@@ -95,7 +95,7 @@ consultas:
       - { nome: "TURNO ALOCADO", tipo: texto }
       - { nome: "instalador_Unificado", tipo: texto }
   protocolos-produtividade:
-    conjunto: prata-protocolos-produtividade
+    conjunto: prata_protocolos_produtividade
     idade_maxima_min: 120
     variacao_maxima: 0.10
     colunas:

@@ -26,7 +26,7 @@ As quatro somavam ~64% do tempo de banco do refresh.
 
 ```
 Voalle / MariaDB ──► Data Hub (fontes no lake)
-                       └─ conjuntos calculados prata-protocolos-geral / -produtividade
+                       └─ conjuntos calculados prata_protocolos_geral / _produtividade
                           (SQL único: junções + passos de M + colunas DAX)
                                 │ API pública /datasets/:slug/rows (token de integração)
                                 ▼
@@ -85,8 +85,8 @@ api     ──► igual a hoje: lê o snapshot e calcula as medidas; o ao vivo (
 
 ## 5. Para ligar em produção (ordem)
 
-1. **Misael (admin do Data Hub):** criar os conjuntos `prata-protocolos-geral` e
-   `prata-protocolos-produtividade` com os SQLs de `docs/sql/datahub/`; publicar a fonte
+1. **Misael (admin do Data Hub):** criar os conjuntos `prata_protocolos_geral` e
+   `prata_protocolos_produtividade` com os SQLs de `docs/sql/datahub/`; publicar a fonte
    `API_WebDeveloper.db_senior_collaborators` se o conjunto da produtividade não a enxergar;
    ampliar o token da stack (`DATAHUB_TOKEN`) para ler os dois conjuntos; informar a cadência
    das fontes `erp.*` e ajustar `idade_maxima_min` no catálogo a ela (padrão 120 min).
