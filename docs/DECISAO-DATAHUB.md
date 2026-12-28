@@ -26,8 +26,11 @@ As quatro somavam ~64% do tempo de banco do refresh.
 
 ```
 Voalle / MariaDB ──► Data Hub (fontes no lake)
-                       └─ conjuntos calculados prata_protocolos_geral / _produtividade
-                          (SQL único: junções + passos de M + colunas DAX)
+                       └─ conjuntos calculados (junções + passos de M + colunas DAX):
+                            prata_protocolos_geral                  (SQL único)
+                            prata_protocolos_produtividade_base ──► prata_protocolos_produtividade
+                            (em 2 etapas, recalculadas em cascata: o SQL único passava dos 30 s
+                             da prévia do Data Hub — ver "Conferências")
                                 │ API pública /datasets/:slug/rows (token de integração)
                                 ▼
 refresh ──► baixa página a página, confere (travas), grava o snapshot no MESMO formato
@@ -69,6 +72,8 @@ api     ──► igual a hoje: lê o snapshot e calcula as medidas; o ao vivo (
 | SQL `protocolos-geral` × materializador (rodados juntos) | 109.340 = 109.340 linhas; ~45 células diferentes em 6,8 mi (empates de auxiliar, INITCAP×Text.Proper em 2 bairros, protocolos alterados no meio) — `docs/sql/datahub/protocolos-geral.conferencia.md` |
 | SQL `protocolos-geral` v2 (leve) × v1 no Voalle | 109.384 linhas, **0** células diferentes |
 | Prévia do conjunto no Data Hub | 50 linhas em < 30 s (teto da prévia) |
+| Produtividade no Data Hub: SQL único | prévia passa dos 30 s. Medido parte a parte: cada pedaço ≤ 5 s, mas troca + auxiliares **juntos** (as duas leituras de `erp.reports` na mesma consulta) levam 20 s, mesmo materializados |
+| Produtividade em 2 etapas (base com textos + auxiliar; final com alocação, troca, quadro e DAX) | prévia: base 5,9 s, final 5,8 s; final = **106.124** linhas e 46 colunas — o mesmo total do SQL único nos mesmos dados (106.124) |
 | SQL `protocolos-produtividade` × materializador | 105.875 de 105.999 linhas idênticas; as 124 restantes são protocolos alterados no Voalle entre as execuções e empates de auxiliar (conferidos: 2–3 relatos na mesma data) |
 | SQL `protocolos-telefonia` (otimizado) × materializador | 2.252 = 2.252, **0** diferenças; banco 36 s → 6–8 s |
 | Ponta a ponta: materializador da branch pela fonte Data Hub (simulada com as linhas do snapshot atual, no formato do DuckDB) × snapshot atual | **idênticos**: 215.407 linhas, cabeçalhos (nome, ordem, tipo) e todas as células |
@@ -85,11 +90,15 @@ api     ──► igual a hoje: lê o snapshot e calcula as medidas; o ao vivo (
 
 ## 5. Para ligar em produção (ordem)
 
-1. **Misael (admin do Data Hub):** criar os conjuntos `prata_protocolos_geral` e
-   `prata_protocolos_produtividade` com os SQLs de `docs/sql/datahub/`; publicar a fonte
-   `API_WebDeveloper.db_senior_collaborators` se o conjunto da produtividade não a enxergar;
-   ampliar o token da stack (`DATAHUB_TOKEN`) para ler os dois conjuntos; informar a cadência
-   das fontes `erp.*` e ajustar `idade_maxima_min` no catálogo a ela (padrão 120 min).
+1. **Conjuntos no Data Hub — criados em 28/12/2026** (dono: erick.azambuja), com os SQLs de
+   `docs/sql/datahub/`: `prata_protocolos_geral`, `prata_protocolos_produtividade_base` e
+   `prata_protocolos_produtividade` (cadência automática/cascata). A base existe só para a
+   final; não apagar uma sem a outra.
+   **Misael (admin do Data Hub):** ampliar o token da stack (`DATAHUB_TOKEN`) para ler
+   `prata_protocolos_geral` e `prata_protocolos_produtividade` (a base não precisa); informar a
+   cadência das fontes `erp.*` e ajustar `idade_maxima_min` no catálogo a ela (padrão 120 min).
+   Atenção: a API pública mascara campo marcado como sensível — não marcar campos desses
+   conjuntos, ou a dash recebe o valor mascarado.
 2. Rodar `npm run probe:datahub-paridade` contra o snapshot de produção: precisa terminar em
    "paridade ok". Coluna com diferença perto de 100% é formato — não ligar antes de entender.
 3. Deploy da branch (staging → produção) com `DATAHUB_TOKEN` no `refresh`.
