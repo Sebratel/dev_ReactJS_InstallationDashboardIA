@@ -564,7 +564,6 @@ grupos:
   frio:
     queries:
       - valores-do-relato
-      - protocolos-auxiliares
       - protocolos-telefonia
       - troca-endereco
       - tecnicos-auxiliares

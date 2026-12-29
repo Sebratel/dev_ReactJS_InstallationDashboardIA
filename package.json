@@ -29,6 +29,7 @@
     "test:mlayer": "node --test backend/tools/mrun/test/*.test.ts",
     "banco:cria": "node backend/tools/banco/src/cria.ts",
     "probe:datahub": "node backend/tools/probe/src/datahub.ts",
+    "probe:datahub-paridade": "node --max-old-space-size=2048 backend/tools/probe/src/datahub-paridade.ts",
     "probe:ao-vivo": "node backend/tools/probe/src/ao-vivo.ts",
     "probe:ao-vivo-ano": "node --max-old-space-size=6144 backend/tools/probe/src/ao-vivo-ano.ts",
     "probe:ao-vivo-janela": "node --max-old-space-size=8192 backend/tools/probe/src/ao-vivo-janela.ts",

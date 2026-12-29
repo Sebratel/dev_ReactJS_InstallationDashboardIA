@@ -438,6 +438,17 @@ services:
       # a base de fusos no próprio ICU, então a imagem slim não precisa de tzdata.
       TZ: America/Sao_Paulo
       REFRESH_INTERVAL_MINUTOS: '15'
+      # Tabelas prontas do Data Hub (backend/specs/_catalog/datahub.yaml, 28/12/2026):
+      # `protocolos-geral` e `protocolos-produtividade` deixam de rodar SQL/M/DAX aqui —
+      # medido no materializador: cabem em 640 MB de heap (eram mortas com 2500).
+      # Mesmo token e endereço da `api`; o token precisa ler os dois conjuntos.
+      # `DATAHUB_REFRESH=desligado` volta as duas ao SQL e ao M de sempre, sem deploy.
+      DATAHUB_BASE_URL: ${DATAHUB_BASE_URL:-}
+      DATAHUB_TOKEN: ${DATAHUB_TOKEN:-}
+      DATAHUB_REFRESH: ${DATAHUB_REFRESH:-}
+      # Não baixar ainda: `field-agenda-slot`, `base-categorias-field` e
+      # `backlog-agendado-futuro` continuam aqui e já morreram com este teto. Descer
+      # depois de medir o pico de cada uma (docs/DECISAO-DATAHUB.md, próximos passos).
       REFRESH_MEMORIA_MB: '2500'
       # Uma conexão de fonte pendurada não segura a fila para sempre: o daemon
       # mata o grupo após 30 min, registra falha transitória e tenta novamente.

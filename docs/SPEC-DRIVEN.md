@@ -887,6 +887,23 @@ O `1342` (TEC-CORP-SERVICOS-INSTALACAO DE PONTO ADICIONAL) está em aberto.
 são gravadas por um fluxo externo; o filtro de tipos dele precisa dos mesmos IDs, senão o
 BACKLOG não conta esses protocolos.
 
+### Tabelas prontas do Data Hub, `protocolos-auxiliares` fora e telefonia otimizada (28/12/2026)
+
+Edições à mão, todas descritas em `docs/DECISAO-DATAHUB.md`:
+
+- **`_catalog/datahub.yaml` (novo, mantido por humanos):** `protocolos-geral` e
+  `protocolos-produtividade` passam a ser materializadas pelo refresh a partir do conjunto
+  pronto no Data Hub. As specs dessas duas **não mudaram** — o SQL e o M delas continuam
+  servindo a fonte ao vivo da API (`ao-vivo.yaml`) e a volta (`DATAHUB_REFRESH=desligado`).
+  As colunas do catálogo (nome, ordem, tipo) foram geradas do snapshot de 28/12/2026; se uma
+  coluna mudar na spec da tabela, ela muda aqui e no SQL de `docs/sql/datahub/` junto.
+- **`protocolos-auxiliares` saiu** de `refresh.yaml`, `realtime-poll.yaml` e
+  `cache-policies.yaml`: a tabela PROTOCOLOS AUXILIARES não está no modelo. A spec da query
+  fica (registro e golden), sem grupo nem poll.
+- **`queries/protocolos-telefonia.spec.yaml`:** `sql:` reescrito com o mesmo resultado
+  (conferido: 2.252 de 2.252 linhas, 0 diferenças) e `v_users` → `users WHERE synsuite_code
+  IS NULL` (a definição da view). A costura de `realtime-poll.yaml` ancora no novo filtro.
+
 ### O que conta como DAX na spec
 
 São **três** lugares, não um. Ignorar qualquer um deles quebra a paridade:
