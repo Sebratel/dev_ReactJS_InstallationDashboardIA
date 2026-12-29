@@ -32,6 +32,7 @@ import {
 import { FUNCAO_DA_AGREGACAO } from './agregacao.ts';
 import { resolveBorda, resolveSpan, truncar } from './datas.ts';
 import type { CondicaoSpec, FiltroSpec, SpanSpec } from './spec.ts';
+import { TIPO_DE_TELA } from './filtro-url.ts';
 
 /** Comparações que a spec pode trazer, e o sinal que cada uma aceita. */
 const COMPARA: Record<string, (c: number) => boolean> = {
@@ -311,18 +312,28 @@ function predicado(
   switch (c.op) {
     case 'in':
     case 'not_in': {
-      const permitidos = new Set((c.values ?? []).map(identityKey));
+      let alvos: readonly DaxValue[] = c.values ?? [];
+      let permitidos = new Set(alvos.map(identityKey));
       const dentro = c.op === 'in';
       let conferiuEspecie = false;
       // Sem nível, a chave sai do dicionário da coluna e o valor nunca é tocado —
       // este predicado roda uma vez por linha visível. Ver
       // `Evaluator.leitorDeIdentidade`. A conferência de espécie continua vendo o
-      // VALOR, e por isso paga uma leitura a mais: uma, na primeira linha.
+      // VALOR, e por isso paga uma leitura a mais: uma, na primeira linha com valor.
       const chaveDe = f.nivel ? null : ev.leitorDeIdentidade(tabela, coluna);
       return (row) => {
         if (!conferiuEspecie) {
-          conferiuEspecie = true;
-          confereEspecie(valor(row), c.values ?? [], onde);
+          const v = valor(row);
+          // Linha vazia não diz a espécie da coluna: confere na primeira que tem valor.
+          if (!isBlank(v)) {
+            conferiuEspecie = true;
+            const datas = f.type === TIPO_DE_TELA ? datasDoClique(v, alvos) : null;
+            if (datas) {
+              alvos = datas;
+              permitidos = new Set(alvos.map(identityKey));
+            }
+            confereEspecie(v, alvos, onde);
+          }
         }
         return permitidos.has(chaveDe !== null ? chaveDe(row) : identityKey(valor(row))) === dentro;
       };
@@ -470,6 +481,32 @@ function confereEspecie(v: DaxValue, valores: readonly DaxValue[], onde: string)
       );
     }
   }
+}
+
+/** `2026-12-18T00:00:00.000Z` — o que um `Date` vira no JSON da API, e nada além disso. */
+const DATA_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+
+/**
+ * O clique numa linha de tabela cuja 1ª coluna com origem é DATA (`Tabela.tsx` filtra por
+ * ela) devolve a data como veio no JSON da API: texto ISO. JSON não tem data, então do
+ * lado de cá o valor chega como `"2026-12-18T00:00:00.000Z"`, e o guarda de espécie
+ * recusava — com razão, porque texto nunca casa com data.
+ *
+ * Só para filtro de TELA, só quando a coluna É data (o valor da linha diz) e só para texto
+ * no formato EXATO que a API emite: qualquer outro texto continua texto e o guarda
+ * continua errando alto. `null` quando não há o que converter.
+ */
+function datasDoClique(doDado: DaxValue, alvos: readonly DaxValue[]): DaxValue[] | null {
+  if (!(doDado instanceof Date)) return null;
+  let mudou = false;
+  const convertidos = alvos.map((a) => {
+    if (typeof a !== 'string' || !DATA_ISO.test(a)) return a;
+    const d = new Date(a);
+    if (Number.isNaN(d.getTime())) return a;
+    mudou = true;
+    return d;
+  });
+  return mudou ? convertidos : null;
 }
 
 function especie(v: DaxValue): string | null {
