@@ -121,6 +121,47 @@ export interface PlatformConfig {
   };
 }
 
+/** A API pública de consumo do Data Hub (`/datasets/{conjunto}/rows`). */
+export const DATAHUB_BASE_PADRAO = 'https://data-hub.sebratel.net.br/api/public/v1';
+
+/**
+ * `DATAHUB_BASE_URL` como a stack o tiver: só o domínio (`data-hub.sebratel.net.br`), com ou
+ * sem `https://`, com ou sem `/api/public/v1`, com barra no fim. Vazio vira o padrão.
+ *
+ * **Por que existe.** Em 29/12/2026 a stack de produção tinha só o domínio. O refresh e a
+ * Senior montavam `data-hub.sebratel.net.br/datasets/...`, o `fetch` recusava ("Failed to parse
+ * URL") e as duas fontes pararam, com um valor que parecia certo para quem o colou.
+ *
+ * Endereço com outro caminho (um proxy interno, por exemplo) fica como veio, sem a barra final.
+ * Valor que nem assim vira URL http(s) volta como veio: quem chama recusa com a mensagem de
+ * `erroDeBaseDataHub`, que diz o nome da variável e o formato esperado.
+ */
+export function normalizaBaseDataHub(valor: string | undefined): string {
+  const cru = (valor ?? '').trim();
+  if (!cru) return DATAHUB_BASE_PADRAO;
+  const comEsquema = /^[a-z][a-z0-9+.-]*:\/\//i.test(cru) ? cru : `https://${cru}`;
+  let url: URL;
+  try {
+    url = new URL(comEsquema);
+  } catch {
+    return cru;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return cru;
+  const caminho = url.pathname.replace(/\/+$/, '');
+  return `${url.origin}${caminho === '' ? '/api/public/v1' : caminho}`;
+}
+
+/** A mensagem para um `DATAHUB_BASE_URL` que não vira endereço — sem token, sem corpo de resposta. */
+export function erroDeBaseDataHub(valor: string): string | null {
+  try {
+    const u = new URL(valor);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return null;
+  } catch {
+    // cai na mensagem abaixo
+  }
+  return `DATAHUB_BASE_URL inválido ("${valor}"). Use ${DATAHUB_BASE_PADRAO} ou só o domínio do Data Hub.`;
+}
+
 export function loadConfig(): PlatformConfig {
   return {
     voalle: {
@@ -153,7 +194,7 @@ export function loadConfig(): PlatformConfig {
     },
     datahub: {
       token: env('DATAHUB_TOKEN'),
-      baseUrl: env('DATAHUB_BASE_URL', 'https://data-hub.sebratel.net.br/api/public/v1'),
+      baseUrl: normalizaBaseDataHub(env('DATAHUB_BASE_URL')),
       // O caminho é `/datasets/{conjunto}/rows` — a API de consumo do Data Hub por conjunto
       // desde 30/10/2026 (antes, `/p/{publicação}`). O padrão é o conjunto que o token da
       // stack alcança; o `db-senior-collaborators` (sem o -2) devolve 403 para ele.
