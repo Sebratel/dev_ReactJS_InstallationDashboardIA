@@ -54,11 +54,9 @@ export function truncar(d: Date, unidade: string, onde: string): Date {
 export function deslocar(d: Date, amount: number, unidade: string, onde: string): Date {
   switch (unidade) {
     case 'year':
-      return new Date(Date.UTC(d.getUTCFullYear() + amount, d.getUTCMonth(), d.getUTCDate(),
-        d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()));
+      return deslocaMeses(d, amount * 12);
     case 'month':
-      return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + amount, d.getUTCDate(),
-        d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()));
+      return deslocaMeses(d, amount);
     case 'day':
       return new Date(d.getTime() + amount * 86_400_000);
     case 'hour':
@@ -73,6 +71,21 @@ export function deslocar(d: Date, amount: number, unidade: string, onde: string)
           `Suportadas: year, month, day, hour, minute, second.`,
       );
   }
+}
+
+/**
+ * Mês e ano andam como o `DATEADD`/`EDATE` do DAX: o dia que não existe no mês de destino
+ * vira o último dia dele. Sem isto, 31/03 − 11 meses daria "31/04", que o `Date.UTC`
+ * empurra para 01/05 — e o "últimos 12 meses" do backlog em dias (truncado no mês)
+ * começaria em maio e mostraria 11 meses, calado.
+ */
+function deslocaMeses(d: Date, meses: number): Date {
+  const alvo = d.getUTCMonth() + meses;
+  const ano = d.getUTCFullYear() + Math.floor(alvo / 12);
+  const mes = ((alvo % 12) + 12) % 12;
+  const ultimoDia = new Date(Date.UTC(ano, mes + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(ano, mes, Math.min(d.getUTCDate(), ultimoDia),
+    d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()));
 }
 
 /**

@@ -146,6 +146,26 @@ test('domingo e dia sem carga ficam VAZIOS, não zero', () => {
   assert.ok(isBlank(noDia(ev, '# BACKLOG (dias evolução)', 30)), 'dia sem carga deveria ser vazio');
 });
 
+/**
+ * O gráfico dos últimos 12 meses (pedido do Erick, 29/12/2026) mostra um ponto por mês:
+ * a média dos dias que TÊM backlog em dias. Em dezembro do modelo sintético são dois —
+ * 08/12 (2,5) e 09/12 (3,5) — e a média é 3. O domingo 06/12 tem carga e os outros dias
+ * não têm: se o vazio contasse como zero, a média despencaria para perto de 0,2.
+ */
+test('média do mês: só os dias com valor entram; domingo e dia sem carga ficam fora', () => {
+  const ev = montar();
+  const noMes = (mes: number, ultimo: number) =>
+    ev.evaluateExpression(
+      `CALCULATE([# BACKLOG (dias média do mês)], ` +
+        `'CALENDARIO AGENDAMENTO'[Data Agendado] >= DATE(2026,${mes},1), ` +
+        `'CALENDARIO AGENDAMENTO'[Data Agendado] <= DATE(2026,${mes},${ultimo}))`,
+    );
+  assert.equal(noMes(12, 31), 3);
+  assert.ok(isBlank(noMes(11, 30)), 'mês sem nenhuma carga deveria ser vazio, não zero');
+  // Um dia só: a média é o próprio valor do dia.
+  assert.equal(noDia(ev, '# BACKLOG (dias média do mês)', 9), 3.5);
+});
+
 test('REMOVEFILTERS aceita só uma coluna ou tabela', () => {
   const ev = montar();
   assert.throws(() => ev.evaluateExpression("CALCULATE(1, REMOVEFILTERS())"), /REMOVEFILTERS/);

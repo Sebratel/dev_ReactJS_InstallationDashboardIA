@@ -83,20 +83,21 @@ test('deslocar em mês e ano anda por calendário, não por 30/365 dias', () => 
 });
 
 /**
- * **Divergência conhecida e hoje inalcançável: dia que não existe no mês destino.**
+ * **Dia que não existe no mês destino: grampeia no último dia, como o `DateAdd` do
+ * Power BI.**
  *
- * 31/01 + 1 mês transborda para 03/03 (é o `Date.UTC` do JS somando ao mês), e o
- * `DateAdd` do Power BI grampeia em 28/02. Este teste **documenta** o
- * comportamento em vez de afirmar que ele está certo.
- *
- * Não está corrigido porque nenhum filtro da base desloca em mês — os 12
- * deslocamentos do relatório são em dias, e cobertura.test.ts falha se isso
- * mudar. É esse teste, e não este, que avisa quando o conserto passa a ser
- * necessário: grampear agora seria escrever regra sem caso de uso para conferir.
+ * Até 29/12/2026 isto transbordava (31/01 + 1 mês = 03/03, o `Date.UTC` do JS somando
+ * ao mês) e o teste só documentava a divergência, porque nenhum filtro deslocava em
+ * mês. O caso de uso chegou: o "últimos 12 meses" do backlog em dias
+ * (`visuais-novos/relatorio-do-mes.yaml`) faz agora − 11 meses e trunca no mês. Num
+ * dia 31, o transbordo jogava o início um mês para frente e a tela mostrava 11 meses.
  */
-test('deslocar em mês transborda no dia inexistente — divergência declarada', () => {
+test('deslocar em mês grampeia no dia inexistente, como o DateAdd do Power BI', () => {
   const jan31 = new Date(Date.UTC(2026, 0, 31));
-  assert.equal(iso(deslocar(jan31, 1, 'month', 'x')), '2026-03-03T00:00:00.000Z');
+  assert.equal(iso(deslocar(jan31, 1, 'month', 'x')), '2026-02-28T00:00:00.000Z');
+  assert.equal(iso(deslocar(new Date(Date.UTC(2027, 2, 31)), -11, 'month', 'x')), '2026-04-30T00:00:00.000Z');
+  assert.equal(iso(deslocar(new Date(Date.UTC(2028, 1, 29)), -1, 'year', 'x')), '2027-02-28T00:00:00.000Z');
+  assert.equal(iso(deslocar(new Date(Date.UTC(2026, 11, 29, 14, 5)), -11, 'month', 'x')), '2026-01-29T14:05:00.000Z');
 });
 
 test('deslocar recusa unidade que não conhece', () => {

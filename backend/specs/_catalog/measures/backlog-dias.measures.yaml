@@ -70,3 +70,17 @@ measures:
     VAR Total = [# TOTAL BACKLOG AGENDADO (evolução)]
     VAR Dias = DIVIDE(Total, [# MEDIA INSTALADO BACKLOG (fixo)])
     RETURN IF(ISBLANK(Total) || ISBLANK(Dias), BLANK(), ROUND(Dias, 1))
+- name: "# BACKLOG (dias média do mês)"
+  format: "#,0.00"
+  display_folder: backlog-dias
+  # 29/12/2026 — o Erick pediu o ano todo. Com 12 meses, o gráfico dia a dia teria ~300
+  # colunas; ele escolheu o gráfico POR MÊS com a média, e a tabela "BACKLOG DIA" segue
+  # diária. Não existe no Power BI: é nossa. A média é dos dias que têm valor — o
+  # AVERAGEX do motor pula o BLANK (domingo, dia sem carga), em vez de contá-lo como 0.
+  dax: |-
+    VAR Media =
+        AVERAGEX(
+            VALUES('CALENDARIO AGENDAMENTO'[Data Agendado]),
+            [# BACKLOG (dias evolução)]
+        )
+    RETURN IF(ISBLANK(Media), BLANK(), ROUND(Media, 2))

@@ -613,6 +613,9 @@ a tabela foi para `bloqueadas` em `paridade-janela.yaml`, com a receita para ref
 (predicado relativo `[data_carga] >= TODAY() - 100`, medido no mesmo dia nos dois lados).
 Golden regravado com `npm run validate:queries -- --only=backlog-agendado-futuro`.
 
+**Atualizado no mesmo dia:** a janela passou a 12 meses cheios (93.745 linhas), para o
+backlog em dias do ano todo — ver "backlog em dias nos últimos 12 meses" abaixo.
+
 ### `relatorio-do-mes` — backlog EM DIAS, dia a dia (29/12/2026)
 
 Pedido do John Lenon: "no grafico seu mostra ordens, precisamos ver em dias", igual ao
@@ -646,6 +649,30 @@ protocolos em ~650 na semana), o que é o efeito esperado de comparar o snapshot
 com o modelo do Power BI na hora do print — protocolo encerrado ou redatado depois
 entra ou sai da janela. Dedução, não prova: confirmar exige medir os dois lados no
 mesmo momento.
+
+### `relatorio-do-mes` — backlog em dias nos últimos 12 meses (29/12/2026, à tarde)
+
+O Erick pediu o ano todo e escolheu: **últimos 12 meses** em janela móvel (do dia 1º de
+onze meses atrás até hoje — sempre 12 meses cheios, sem recomeçar vazio em janeiro, como
+aconteceria com "ano atual") e **gráfico por mês com a média** (dia a dia seriam ~300
+colunas). A tabela segue diária.
+
+- Medida nova `# BACKLOG (dias média do mês)` (`backlog-dias.measures.yaml`, nossa, não
+  existe no Power BI): `AVERAGEX(VALUES('CALENDARIO AGENDAMENTO'[Data Agendado]),
+  [# BACKLOG (dias evolução)])`. O `AVERAGEX` do motor pula o BLANK, então domingo e dia
+  sem carga ficam fora da média em vez de contar como 0.
+- `mes-backlog-dias-grafico`: eixo Ano + Mês (saiu o Dia), título "BACKLOG MÉDIO POR MÊS
+  (EM DIAS)". Clicar num mês filtra a tabela nos dias dele (a auto-exclusão mantém o
+  gráfico inteiro).
+- Os dois visuais: filtro `between_relativo` em `Data Agendado`, de `agora − 11 meses`
+  truncado no mês até hoje.
+- `backlog-agendado-futuro`: `WHERE bs.data_carga >= LAST_DAY(CURDATE() - INTERVAL 12
+  MONTH) + INTERVAL 1 DAY`, o mesmo início. 93.745 linhas em 29/12 (eram 22.456 com 100
+  dias). Golden regravado; o histórico de 2025 (25.281 linhas) continua fora.
+- Motor: `deslocar` em mês/ano passa a grampear o dia inexistente no último dia do mês,
+  como o `DateAdd` do Power BI (`widget-engine/src/datas.ts`). Era divergência declarada
+  e sem caso de uso; com o "agora − 11 meses", num dia 31 o transbordo (31/04 → 01/05)
+  começaria a janela um mês depois e a tela mostraria 11 meses.
 
 ### `contratos` — só CLIENTE e PLANO (29/12/2026)
 

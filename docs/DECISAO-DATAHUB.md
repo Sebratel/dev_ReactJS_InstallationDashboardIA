@@ -121,7 +121,7 @@ Avaliadas para o Data Hub as três pesadas que sobravam. Resultado, por tabela:
 |---|---|---|
 | `base-categorias-field` (351 mil linhas, 14–58 s, a maior do `medio`) | **Saiu do refresh** em vez de ir para o Data Hub | Nenhuma das 14 páginas a carrega (`npm run snapshot -- --pagina=<as 14> --plano`), e nenhuma medida, coluna calculada, tabela calculada ou passo M a cita. Ir para o Data Hub seria trocar um custo por outro para uma tabela que ninguém lê. |
 | `contratos-telefonia` (~2,6 mil linhas, quente) | **Saiu do refresh** | Mesma prova. Barata, mas rodava a cada 15 min para nada. |
-| `backlog-agendado-futuro` (119 mil linhas) | **Ficou no MariaDB, com janela de 100 dias** | 22.456 linhas no lugar de 119.026. Nenhuma tela lê mais de 60 dias. Ver `SPEC-DRIVEN.md`. |
+| `backlog-agendado-futuro` (119 mil linhas) | **Ficou no MariaDB, com janela de 12 meses cheios** | Primeiro 100 dias (22.456 linhas); no mesmo dia o backlog em dias passou a mostrar 12 meses e a janela acompanhou: 93.745 linhas no lugar de 119.026 (o histórico de 2025 fica fora). Ver `SPEC-DRIVEN.md`. |
 | `field-agenda-slot` (~41 mil linhas, quente) | **Não foi** — fica como está | A view `v_service_desk_slots_productivity_informative` não está no lake (só a `service_desk_slots`, que estava 28 min atrás no momento da conferência). Refazê-la no DuckDB é reescrever uma view de janelas (`first_value`/`lag`/`DISTINCT ON`) sobre todo o `fsm_attendance_history`, com o limite de 30 s do Data Hub. E ela está no grupo de 15 min de propósito, junto com `relatos-do-dia` (as duas alimentam juntas o `Status Protocolo Dia`): vir do lake a deixaria mais velha que o próprio ciclo e descasada da outra. |
 
 **Tentado e descartado em 29/12/2026: a view como fonte do lake.** Publicada como

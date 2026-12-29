@@ -164,11 +164,12 @@ bloqueadas:
   BACKLOG AGENDADO FUTURO: >-
     PROVA VENCIDA DE PROPÓSITO (29/12/2026). Até aqui era `sem_recorte: true`, provado
     em 18/09/2026 (96.384 dos dois lados, sha 52304f41e01e41bb). A query passou a
-    trazer só as cargas dos últimos 100 dias (`data_carga >= CURDATE() - INTERVAL 100
-    DAY`, ver o cabeçalho da spec), e o modelo publicado continua com o histórico
-    inteiro. O predicado do lado do Power BI é `'BACKLOG AGENDADO FUTURO'[data_carga]
-    >= TODAY() - 100`, mas ele é RELATIVO ao dia: a prova só vale medida no mesmo dia
-    do refresh dos dois lados. Refaça assim, grave `dax:` + `verificado` com o sha
+    trazer só as cargas dos últimos 12 meses cheios (`data_carga >= LAST_DAY(CURDATE()
+    - INTERVAL 12 MONTH) + INTERVAL 1 DAY`, ver o cabeçalho da spec; no mesmo dia foi
+    100 dias por algumas horas), e o modelo publicado continua com o histórico inteiro.
+    O predicado do lado do Power BI é `'BACKLOG AGENDADO FUTURO'[data_carga] >=
+    EOMONTH(TODAY(), -12) + 1`, mas ele é RELATIVO ao dia: a prova só vale medida no
+    mesmo dia do refresh dos dois lados. Refaça assim, grave `dax:` + `verificado` com o sha
     novo e mova a tabela de volta para `tabelas`.
   REINCIDÊNCIA: >-
     A COLUNA DO CORTE NÃO EXISTE DO OUTRO LADO (18/09/2026). Não é prova vencida nem
