@@ -1,5 +1,14 @@
 # GERADO automaticamente por backend/tools/extractor a partir do PBIP.
 # NÃO editar à mão sem registrar em docs/SPEC-DRIVEN.md.
+# EDITADA À MÃO em 29/12/2026: só CLIENTE e PLANO. A tabela entra em UM visual
+# (`premiacao-instalacao/77ebfd004e4106f33165`, coluna PLANO) e numa relação (CLIENTE →
+# PROTOCOLOS PRODUTIVIDADE); nenhuma medida, coluna calculada ou passo M lê as outras dez.
+# Medido no Voalle: as duas versões devolvem as mesmas 91.059 linhas e o MESMO multiconjunto
+# de (CLIENTE, PLANO) — 0 pares com contagem diferente —, e os bytes caem de 23,3 MB para
+# 7,9 MB por carga (−66%), a cada 15 min. Saiu também o `LEFT JOIN catalog_services` (só
+# servia ao CATALOGO; junção por chave primária, não muda contagem) e os dois
+# `TransformColumnTypes` de colunas que não vêm mais. O `order by` fica: a tabela do visual
+# desempata por ordem de chegada dentro do mesmo dia (`ordenaPorDataPadrao`).
 id: contratos
 name: CONTRATOS
 origin: table:CONTRATOS
@@ -8,23 +17,12 @@ datasource: dbVoalle
 sql: |-
   select
   	p.name "CLIENTE",
-  	ac.user "USUÁRIO",
-  	c.contract_number "NUMERO CONTRATO",
-  	c.description "CONTRATO",
-  	c.created "CRIADO",
-  	cst.service_tag "ETIQUETA",
-  	sp.title "PLANO",
-  	ac.city "CIDADE",
-  	cs.title "CATALOGO",
-  	ac.city "CIDADE",
-  	ac.state "ESTADO",
-          sp.id
+  	sp.title "PLANO"
   	from authentication_contracts ac
   	left join contracts c on c.id = ac.contract_id
   	left join contract_service_tags cst on cst.id = ac.service_tag_id
   	left join service_products sp on sp.id = ac.service_product_id
-  	left join contract_service_tags_catalog_services cst2 on cst2.contract_service_tag_id = cst.id 
-  	left join catalog_services cs on cs.id = cst2.catalog_service_id
+  	left join contract_service_tags_catalog_services cst2 on cst2.contract_service_tag_id = cst.id
   	left join people p on p.id = c.client_id
   	where cst2.deleted is not true
   	order by p.name asc
@@ -33,7 +31,6 @@ sheet: null
 endpoints: null
 source_tables:
 - authentication_contracts
-- catalog_services
 - contract_service_tags
 - contract_service_tags_catalog_services
 - contracts
@@ -41,9 +38,7 @@ source_tables:
 - service_products
 m_expression: |-
   let
-      Fonte = Odbc.Query("dsn=dbVoalle", "select#(lf)#(tab)p.name ""CLIENTE"",#(lf)#(tab)ac.user ""USUÁRIO"",#(lf)#(tab)c.contract_number ""NUMERO CONTRATO"",#(lf)#(tab)c.description ""CONTRATO"",#(lf)#(tab)c.created ""CRIADO"",#(lf)#(tab)cst.service_tag ""ETIQUETA"",#(lf)#(tab)sp.title ""PLANO"",#(lf)#(tab)ac.city ""CIDADE"",#(lf)#(tab)cs.title ""CATALOGO"",#(lf)#(tab)ac.city ""CIDADE"",#(lf)#(tab)ac.state ""ESTADO"",#(lf)        sp.id#(lf)#(tab)from authentication_contracts ac#(lf)#(tab)left join contracts c on c.id = ac.contract_id#(lf)#(tab)left join contract_service_tags cst on cst.id = ac.service_tag_id#(lf)#(tab)left join service_products sp on sp.id = ac.service_product_id#(lf)#(tab)left join contract_service_tags_catalog_services cst2 on cst2.contract_service_tag_id = cst.id #(lf)#(tab)left join catalog_services cs on cs.id = cst2.catalog_service_id#(lf)#(tab)left join people p on p.id = c.client_id#(lf)#(tab)where cst2.deleted is not true#(lf)#(tab)order by p.name asc"),
-      #"Linhas Filtradas1" = Table.SelectRows(Fonte, each true),
-      #"Tipo Alterado1" = Table.TransformColumnTypes(#"Linhas Filtradas1",{{"CRIADO", type date}}),
-      #"Tipo Alterado" = Table.TransformColumnTypes(#"Tipo Alterado1",{{"NUMERO CONTRATO", Int64.Type}})
+      Fonte = Odbc.Query("dsn=dbVoalle", "select#(lf)#(tab)p.name ""CLIENTE"",#(lf)#(tab)sp.title ""PLANO""#(lf)#(tab)from authentication_contracts ac#(lf)#(tab)left join contracts c on c.id = ac.contract_id#(lf)#(tab)left join contract_service_tags cst on cst.id = ac.service_tag_id#(lf)#(tab)left join service_products sp on sp.id = ac.service_product_id#(lf)#(tab)left join contract_service_tags_catalog_services cst2 on cst2.contract_service_tag_id = cst.id#(lf)#(tab)left join people p on p.id = c.client_id#(lf)#(tab)where cst2.deleted is not true#(lf)#(tab)order by p.name asc"),
+      #"Linhas Filtradas1" = Table.SelectRows(Fonte, each true)
   in
-      #"Tipo Alterado"
+      #"Linhas Filtradas1"
