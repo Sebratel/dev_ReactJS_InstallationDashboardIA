@@ -52,9 +52,6 @@ queries:
   protocolos-geral:
     ttl: 60
     realtime: true
-  protocolos-auxiliares:
-    ttl: 60
-    realtime: true
   field-agenda:
     ttl: 60
     realtime: true

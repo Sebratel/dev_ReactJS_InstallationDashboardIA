@@ -224,7 +224,10 @@ test('as 29 queries reais: 28 são escaneáveis, e a exceção é a do let aninh
   //
   // 153 → 155 (12/11/2026, QA D-20, ACHADOS #254): `metas-instalacao`, à mão, com dois
   // passos — o `Fonte` e o `Table.TransformColumnTypes` que tipa `META` como inteiro.
-  assert.equal(passos, 155, 'passos M nas 28 escaneáveis');
+  //
+  // 155 → 153 (29/12/2026, docs/SPEC-DRIVEN.md): `contratos` traz só CLIENTE e PLANO, e
+  // saíram os dois `Table.TransformColumnTypes` de colunas que não vêm mais.
+  assert.equal(passos, 153, 'passos M nas 28 escaneáveis');
 });
 
 /**
@@ -347,18 +350,18 @@ test('nenhuma coluna citada pelo DAX fica sem explicação', () => {
   );
 });
 
-test('CONTRATOS[CIDADE2] casa direto com o golden, sem heurística de alias', () => {
-  // Este teste já afirmou `sql-duplicada`, quando o golden perdia a segunda coluna
-  // de mesmo nome e uma heurística tinha de explicá-la. A perda era do driver, não
-  // do M: `postgresRunner` pedia o resultado no modo objeto, que colapsa colunas
-  // homônimas antes de a linha existir (ACHADOS #19). Com `rowMode: 'array'` e o
-  // golden regravado em 06/08/2026, `CIDADE2` existe na fonte e a heurística foi
-  // removida — coluna explicada por dado real vale mais que coluna explicada por
-  // padrão de nome.
+test('CONTRATOS: as duas colunas casam direto com o golden, sem heurística de alias', () => {
+  // Este teste afirmava `CONTRATOS[CIDADE2] = sql` — a segunda `ac.city` de mesmo nome
+  // que o driver em modo objeto colapsava (ACHADOS #19), e que `rowMode: 'array'` e o
+  // golden de 06/08/2026 trouxeram de volta. Em 29/12/2026 a query passou a pedir só
+  // CLIENTE e PLANO (docs/SPEC-DRIVEN.md) e a CIDADE2 saiu; o que continua valendo é a
+  // regra: coluna explicada por dado real do golden, não por padrão de nome.
   const tabelas = verificarModelo(SPECS, GOLDEN);
   const contratos = tabelas.find((t) => t.table === 'CONTRATOS')!;
-  const cidade2 = contratos.colunas.find((c) => c.column === 'CIDADE2')!;
-  assert.equal(cidade2.procedencia, 'sql');
+  assert.deepEqual(
+    contratos.colunas.map((c) => `${c.column}:${c.procedencia}`).sort(),
+    ['CLIENTE:sql', 'PLANO:sql'],
+  );
 });
 
 /**

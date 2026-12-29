@@ -68,6 +68,15 @@ import { loadDashboards } from '../../../packages/widget-engine/src/spec.ts';
 import { planeja } from '../../../packages/snapshot/src/plano.ts';
 import { escreve, le, leCabecalho, type Escalar } from '../../../packages/snapshot/src/formato.ts';
 import {
+  baixaPorPagina,
+  criaConversor,
+  DataHubError,
+  leCatalogoDataHub,
+  planoDeColunas,
+  recusaPorVariacao,
+  type ConsultaDataHub,
+} from '../../../packages/snapshot/src/datahub.ts';
+import {
   comoDia,
   lePoliticas,
   marcaDe,
@@ -102,6 +111,7 @@ import {
   type Historico,
 } from '../../../packages/snapshot/src/historico-congelado.ts';
 import {
+  calculadasAfetadas,
   queriesQueAlimentamCalculada,
   shaDasChaves,
 } from '../../../packages/snapshot/src/tabelas-calculadas.ts';
@@ -132,6 +142,12 @@ const AGORA = new Date();
 
 /** As políticas de carga incremental declaradas em `backend/specs/_catalog/incremental.yaml`. */
 const politicas = lePoliticas(path.join(ROOT, 'backend', 'specs'));
+
+/**
+ * As queries cuja tabela o refresh baixa PRONTA do Data Hub (`backend/specs/_catalog/datahub.yaml`).
+ * Desligado pelo arquivo ou por `DATAHUB_REFRESH=desligado`: tudo volta ao SQL e ao M de sempre.
+ */
+const catalogoDataHub = leCatalogoDataHub(path.join(ROOT, 'backend', 'specs', '_catalog', 'datahub.yaml'));
 
 /**
  * Nenhuma query fica fora hoje. `clima-tempo` ficava, por causa do `Web.Contents`
@@ -596,9 +612,110 @@ interface Resultado {
   modo?: 'completo' | 'incremental';
 }
 
+/**
+ * Materializa uma query a partir da tabela pronta do Data Hub (`datahub.yaml`).
+ *
+ * Sem SQL, sem M, sem histórico congelado: o Data Hub entrega todas as colunas, as
+ * calculadas do modelo inclusive. O resto é o caminho de sempre, de propósito — as
+ * calculadas passam pelo MESMO `materializaColunasDaTabela`, que, com o valor já na
+ * linha sob a chave normalizada, só o copia para o nome de exibição (`columnValue`
+ * devolve o que está na linha, sem avaliar DAX). O arquivo sai no mesmo formato, e a
+ * API não sabe de onde ele veio.
+ *
+ * Qualquer trava que falhe (`DataHubError`) devolve `ok: false`: o arquivo anterior
+ * continua valendo e a falha aparece no refresh e na saúde das fontes.
+ */
+async function materializaDoDataHub(
+  q: ResolvedQuery,
+  consulta: ConsultaDataHub,
+  arquivoAnterior: string,
+  arquivo: string,
+  inicio: number,
+): Promise<Resultado> {
+  try {
+    // As colunas do arquivo: a regra mora em `planoDeColunas` (a mesma que a sonda de
+    // paridade usa). As calculadas gravadas são as `colunasMaterializaveis` — as que o
+    // caminho de sempre gravava —, e chegam prontas: nenhum DAX é avaliado aqui.
+    const exibicao = new Map<string, string>();
+    const calculadas = new Set<string>();
+    for (const nome of tabelasDaQuery(q.id)) {
+      const t = model.table(nome);
+      if (!t) continue;
+      for (const c of t.columns) if (c.calculated) calculadas.add(normalizeName(c.name));
+      for (const c of colunasMaterializaveis(t, model)) exibicao.set(normalizeName(c.nome), c.nome);
+    }
+    const { chavesFinais, colunas: columns } = planoDeColunas(consulta, calculadas, exibicao);
+
+    const tBaixa = Date.now();
+    // Página a página: a tabela crua inteira nunca fica viva (ver `baixaPorPagina`).
+    const conversor = criaConversor(consulta, AGORA, chavesFinais);
+    await baixaPorPagina(consulta.conjunto, { baseUrl: cfg.datahub.baseUrl, token: cfg.datahub.token }, (pagina) =>
+      conversor.pagina(pagina),
+    );
+    const { linhas: rows, atualizadoEm } = conversor.fim();
+    console.error(
+      `    Data Hub '${consulta.conjunto}': ${rows.length.toLocaleString('pt-BR')} linha(s) em ` +
+        `${Date.now() - tBaixa} ms (materializado lá em ${atualizadoEm.toISOString()})`,
+    );
+
+    let anterior: { linhas: number; geradoEm: string } | null = null;
+    try {
+      const c = leCabecalho(arquivoAnterior);
+      anterior = { linhas: c.linhas, geradoEm: c.geradoEm };
+    } catch {
+      anterior = null; // primeira carga: não há com o que comparar
+    }
+    const recusa = recusaPorVariacao(rows.length, anterior, AGORA, consulta.variacaoMaxima);
+    if (recusa) throw new DataHubError(recusa);
+
+    fs.mkdirSync(path.dirname(arquivo), { recursive: true });
+    const tEscreve = Date.now();
+    const cab = await escreve(
+      arquivo,
+      { query: q.id, tabelas: tabelasDaQuery(q.id), geradoEm: new Date().toISOString() },
+      columns,
+      rows,
+    );
+    console.error(`    escreve(): ${Date.now() - tEscreve} ms`);
+    return {
+      query: q.id,
+      ok: true,
+      linhas: cab.linhas,
+      colunas: cab.colunas.length,
+      bytes: fs.statSync(arquivo).size,
+      ms: Date.now() - inicio,
+      notas: ['fonte: Data Hub'],
+    };
+  } catch (err) {
+    return {
+      query: q.id,
+      ok: false,
+      linhas: null,
+      colunas: null,
+      bytes: null,
+      ms: Date.now() - inicio,
+      erro: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 async function materializa(qOriginal: ResolvedQuery, saida: string): Promise<Resultado> {
   const inicio = Date.now();
   const avisos: string[] = [];
+
+  // TABELA PRONTA DO DATA HUB: sem SQL, sem M, sem histórico congelado e sem a lista
+  // dinâmica de tipos (o SQL do conjunto lê `protocol_types` lá). Antes de tudo, para
+  // não abrir conexão com Voalle ou MariaDB à toa.
+  const doHub = catalogoDataHub.ligado ? catalogoDataHub.consultas.get(qOriginal.id) : undefined;
+  if (doHub) {
+    return materializaDoDataHub(
+      qOriginal,
+      doHub,
+      arquivoDaQuery(saida, qOriginal.id),
+      arquivoDeEscrita(saida, qOriginal.id, args.comprime),
+      inicio,
+    );
+  }
 
   // Aplica a lista dinâmica de `DB_InstallationDashboard.protocol_types` nas queries
   // gerais (`protocolos-geral`, `protocolos-tipo`, `protocolos-produtividade`) e os tipos
@@ -1191,13 +1308,19 @@ const ultimaQueAlimenta = alimentam.seguro
  * congelamento inteiro, e outro materializador podia achar a trava abandonada (#159).
  */
 function congelaCalculadas(): Promise<boolean> {
+  const afetadas = calculadasAfetadas(model, aBuscar);
+  if (afetadas !== null && afetadas.length === 0) {
+    console.log('\n── Calculadas: nenhuma nasce das queries desta execução — nada a recongelar ──');
+    return Promise.resolve(true);
+  }
   console.log('\n── Congelando as tabelas calculadas (a outra metade do refresh) ──');
+  console.log(`  ${afetadas === null ? 'todas (origem não apurável)' : `só as afetadas: ${afetadas.join(', ')}`}`);
   const calc = spawn(
     process.execPath,
     [
       ...(args.memoria ? [`--max-old-space-size=${args.memoria}`] : []),
       path.join(ROOT, 'backend', 'tools', 'snapshot', 'src', 'calculadas.ts'),
-      '--todas',
+      ...(afetadas === null ? ['--todas'] : afetadas.map((nome) => `--tabela=${nome}`)),
     ],
     { cwd: ROOT, stdio: 'inherit' },
   );

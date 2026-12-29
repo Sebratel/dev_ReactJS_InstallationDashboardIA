@@ -161,3 +161,111 @@ visuals:
     Agendados por dia, excluindo domingos e sem datas futuras vazias), preservando o
     gráfico BACKLOG original de 7 dias intacto e obedecendo o filtro em chips de Tipo de
     Solicitação. Pedido #5 (Liathiele), aprovado pelo Erick em 08/12/2026.'
+# Backlog EM DIAS, dia a dia — pedido do John Lenon (29/12/2026): "no grafico seu mostra
+# ordens, precisamos ver em dias", igual ao "BACKLOG DIÁRIO" e à tabela "BACKLOG DIA" do
+# Power BI. Medidas em `_catalog/measures/backlog-dias.measures.yaml`. O filtro do mês é
+# na MESMA coluna que a medida limpa com REMOVEFILTERS (`Data Agendado`): filtro em outra
+# coluna do calendário (Mês, DiaDaSemana) sobreviveria ao REMOVEFILTERS, passaria para
+# `PROTOCOLOS GERAL` pela DATA AGENDA e encolheria a média. Domingo não precisa de filtro:
+# a medida já devolve vazio, e ponto/linha vazia não aparece.
+- id: mes-backlog-dias-grafico
+  type: lineChart
+  title: "BACKLOG DIÁRIO (EM DIAS)"
+  entities_used:
+  - BACKLOG AGENDADO FUTURO
+  - PROTOCOLOS GERAL
+  - CALENDARIO AGENDAMENTO
+  - CALENDARIO INSTALADO
+  fields:
+  - role: Category
+    kind: hierarchy_level
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    hierarchy: Hierarquia de datas
+    level: Ano
+    name: Dates Ano
+    active: true
+  - role: Category
+    kind: hierarchy_level
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    hierarchy: Hierarquia de datas
+    level: "Mês"
+    name: "Dates Mês"
+    active: true
+  - role: Category
+    kind: hierarchy_level
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    hierarchy: Hierarquia de datas
+    level: Dia
+    name: Dates Dia
+    active: true
+  - role: Y
+    kind: measure
+    entity: PROTOCOLOS GERAL
+    property: "# BACKLOG (dias evolução)"
+    name: BACKLOG (DIAS)
+    active: null
+  filters:
+  - name: backlog-dias-mes-atual
+    type: RelativeDate
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    conditions:
+    - op: comparison
+      kind: eq
+      left_property: Data Agendado
+      left_aggregation: null
+      right:
+        anchor_kind: agora
+        anchor: null
+        time_unit: month
+        time_unit_code: 2
+  filters_vazios: 0
+  porque: 'backlog EM DIAS de cada dia do mês atual (agendados da carga do dia ÷ média de instalados
+    dos 7 dias anteriores), não contabiliza domingos. É o "BACKLOG DIÁRIO" do Power BI; o gráfico ao
+    lado mostra o mesmo backlog em ORDENS. Pedido do John Lenon em 29/12/2026.'
+- id: mes-backlog-dias-tabela
+  type: tableEx
+  title: "BACKLOG DIA"
+  entities_used:
+  - BACKLOG AGENDADO FUTURO
+  - PROTOCOLOS GERAL
+  - CALENDARIO AGENDAMENTO
+  - CALENDARIO INSTALADO
+  fields:
+  - role: Values
+    kind: column
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    name: DATA
+    active: null
+  - role: Values
+    kind: measure
+    entity: PROTOCOLOS GERAL
+    property: "# BACKLOG (dias evolução)"
+    name: BACKLOG (DIAS)
+    active: null
+  filters:
+  - name: backlog-dias-tabela-mes-atual
+    type: RelativeDate
+    entity: CALENDARIO AGENDAMENTO
+    property: Data Agendado
+    conditions:
+    - op: comparison
+      kind: eq
+      left_property: Data Agendado
+      left_aggregation: null
+      right:
+        anchor_kind: agora
+        anchor: null
+        time_unit: month
+        time_unit_code: 2
+  filters_vazios: 0
+  ordem:
+    campo: DATA
+    desc: true
+  porque: 'o número exato de cada dia do gráfico BACKLOG DIÁRIO, do mais recente para o mais antigo
+    — a "BACKLOG DIA" do Power BI. Domingo e dia sem carga não aparecem. Pedido do John Lenon em
+    29/12/2026.'

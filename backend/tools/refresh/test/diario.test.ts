@@ -33,7 +33,9 @@ test('msAteProximo: hoje se ainda não passou, amanhã se passou ou é agora', (
 test('a carga da madrugada cobre toda query do refresh.yaml real, sem repetição', () => {
   const grupos = leGrupos(path.join(RAIZ, 'backend', 'specs'));
   const queries = queriesDoDiario(grupos.values());
-  assert.ok(queries.length >= 25, `li ${queries.length}`);
+  // Piso, não contagem exata: 26 → 24 em 29/12/2026, quando `base-categorias-field` e
+  // `contratos-telefonia` saíram do refresh por não alimentarem tela nenhuma.
+  assert.ok(queries.length >= 24, `li ${queries.length}`);
   for (const g of grupos.values()) for (const q of g.queries) assert.ok(queries.includes(q), q);
   assert.equal(new Set(queries).size, queries.length);
   // As 25 que o crontab listava à mão até 17/10/2026 — menos a `field-agenda`, que saiu do

@@ -760,7 +760,19 @@ function candidatosPorIndice(
  * ele vira um filtro que aceita todo valor de `C`, e substituir o filtro anterior
  * por "aceita tudo" **é** remover o filtro. Ver `filterFromTable`.
  */
-defTable('ALL', (args, scope, ev, nome) => {
+defTable('ALL', todosOsValores);
+
+/**
+ * `REMOVEFILTERS('T'[C])` / `REMOVEFILTERS('T')` — o modificador de `CALCULATE` que
+ * tira o filtro da coluna (ou da tabela). Pelo mesmo motivo do docstring de `ALL`,
+ * "aceita todo valor" e "sem filtro" são a mesma coisa para o contexto e para a
+ * propagação (ver `propagacao.test.ts`, "origem sem restrição não restringe
+ * ninguém"), então ele é o `ALL` com outro nome. Só a forma de um argumento:
+ * `REMOVEFILTERS()` sem nada (tira todos os filtros) não aparece em medida nenhuma.
+ */
+defTable('REMOVEFILTERS', todosOsValores);
+
+function todosOsValores(args: DaxNode[], scope: EvalScope, ev: Evaluator, nome: string): TableValue {
   exigeArgs(args, 1, 1, nome);
   const n = args[0]!;
   if (n.type === 'ColumnRef') {
@@ -777,7 +789,7 @@ defTable('ALL', (args, scope, ev, nome) => {
     return makeTableValue(t.name, t.columns.map((c) => c.name), ev.dataset.rows(t.name));
   }
   throw new DaxEvalError(`${nome}: esperava coluna ou tabela e recebeu nó ${n.type}.`);
-});
+}
 
 /** Linhas de uma coluna, distintas, como tabela de uma coluna. */
 function distintosDaColuna(
