@@ -110,6 +110,31 @@ export function queriesDeOrigemDaCalculada(
   return queries;
 }
 
+/**
+ * As tabelas calculadas a recongelar depois de materializar `buscadas`: as que nascem de
+ * alguma delas (seguindo calculada e coluna calculada adentro, como
+ * `queriesDeOrigemDaCalculada`).
+ *
+ * **Por que existe.** O refresh recongelava as 7 com `--todas` a cada grupo que tocasse
+ * QUALQUER fonte de calculada, carregando o snapshot das páginas inteiras. Medido em
+ * 29/12/2026 no grupo `quente` (de 15 em 15 min): 879 MB de pico no container, o maior do
+ * grupo, para recongelar tabelas que não dependem do que o grupo buscou.
+ *
+ * `null` quando a origem de alguma calculada não é apurável: quem chama recongela todas,
+ * como sempre foi. Lista vazia é "nenhuma nasce destas queries": o dado delas não mudou,
+ * e `confereIdadeDaCalculada` continua recusando servir calculada mais velha que a origem.
+ */
+export function calculadasAfetadas(m: SemanticModel, buscadas: readonly string[]): string[] | null {
+  const ids = new Set(buscadas);
+  const nomes: string[] = [];
+  for (const t of m.calculatedTables) {
+    const origens = queriesDeOrigemDaCalculada(m, t);
+    if (origens === null) return null;
+    if ([...origens].some((q) => ids.has(q))) nomes.push(t.name);
+  }
+  return nomes;
+}
+
 export function queriesQueAlimentamCalculada(
   m: SemanticModel,
 ): { queries: Set<string>; seguro: boolean } {
