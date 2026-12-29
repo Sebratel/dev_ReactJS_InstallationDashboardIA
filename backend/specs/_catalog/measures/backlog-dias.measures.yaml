@@ -1,0 +1,86 @@
+# MANTIDO POR HUMANOS — NÃO vem do PBIP extraído. Medidas do backlog EM DIAS, dia a dia,
+# dos visuais nativos `mes-backlog-dias-grafico` e `mes-backlog-dias-tabela`
+# (backend/specs/visuais-novos/relatorio-do-mes.yaml).
+#
+# Pedido do John Lenon, 29/12/2026: "no grafico seu mostra ordens, precisamos ver em
+# dias", igual ao "BACKLOG DIÁRIO" e à tabela "BACKLOG DIA" do Power BI. As medidas
+# EXISTEM no modelo publicado (dataset 39382a2c-…), mas nasceram depois da extração do
+# PBIP, por isso não estão em `protocolos-geral.measures.yaml`. O DAX abaixo foi copiado
+# do modelo publicado em 29/12/2026 (modo de exibição), com UMA diferença, marcada em
+# `# BACKLOG (dias evolução)`.
+#
+# A conta, por dia D do eixo (`CALENDARIO AGENDAMENTO`):
+#   agendados da carga de D  ÷  média de instalados dos 7 dias antes de D (D-7 … D-1)
+# Domingo sai vazio, como no card `# TOTAL BACKLOG AGENDADO`.
+#
+# `origem: nativo` tira estas medidas da paridade automática (`measuresDoPbip`), porque o
+# PBIP de referência não as tem. A conferência foi manual, contra os valores de dezembro
+# do Power BI — ver `backend/packages/measure-engine/test/backlog-dias.test.ts` para a
+# regra e o As-Built em docs/ para os números.
+spec: measures
+table: PROTOCOLOS GERAL
+id: backlog-dias
+origem: nativo
+measures:
+- name: "# TOTAL BACKLOG AGENDADO (evolução)"
+  format: "0"
+  display_folder: backlog-dias
+  dax: |-
+    VAR DataRef = MAX('CALENDARIO AGENDAMENTO'[Data Agendado])
+    RETURN
+    IF(
+        ISBLANK(DataRef),
+        BLANK(),
+        IF(
+            WEEKDAY(DataRef, 2) = 7,
+            BLANK(),
+            CALCULATE(
+                COUNTROWS('BACKLOG AGENDADO FUTURO'),
+                'BACKLOG AGENDADO FUTURO'[data_carga] = DataRef
+            )
+        )
+    )
+- name: "# MEDIA INSTALADO BACKLOG (fixo)"
+  format: "0"
+  display_folder: backlog-dias
+  # `REMOVEFILTERS` tira o dia do eixo antes de abrir a janela: `PROTOCOLOS GERAL`
+  # também se liga a `CALENDARIO AGENDAMENTO` (por DATA AGENDA), e sem isso a média
+  # contaria só os instalados AGENDADOS para D — número bem menor e errado.
+  dax: |-
+    VAR DataRef = MAX('CALENDARIO AGENDAMENTO'[Data Agendado])
+    VAR FimJanela = DataRef - 1
+    VAR InicioJanela = FimJanela - 6
+    RETURN
+    CALCULATE(
+        [# MEDIA INSTALADO BACKLOG],
+        REMOVEFILTERS('CALENDARIO AGENDAMENTO'[Data Agendado]),
+        'CALENDARIO INSTALADO'[DATA INSTALADO] >= InicioJanela,
+        'CALENDARIO INSTALADO'[DATA INSTALADO] <= FimJanela
+    )
+- name: "# BACKLOG (dias evolução)"
+  format: "#,0.00"
+  display_folder: backlog-dias
+  # A ÚNICA diferença para o Power BI (lá: `ROUND(DIVIDE(total, media), 1)`): o
+  # vazio é tratado antes da conta. No Power BI o domingo e os dias sem carga somem da
+  # tabela, ou seja, lá DIVIDE(BLANK; x) e ROUND(BLANK) dão BLANK; o nosso motor dá 0
+  # nos dois, e o domingo apareceria como "0,00". O número de todo dia com valor é o
+  # mesmo. (Não mexi no DIVIDE/ROUND do motor: valem para as 127 medidas do PBIP e
+  # mudar a regra deles é outra conversa, com paridade própria.)
+  dax: |-
+    VAR Total = [# TOTAL BACKLOG AGENDADO (evolução)]
+    VAR Dias = DIVIDE(Total, [# MEDIA INSTALADO BACKLOG (fixo)])
+    RETURN IF(ISBLANK(Total) || ISBLANK(Dias), BLANK(), ROUND(Dias, 1))
+- name: "# BACKLOG (dias média do mês)"
+  format: "#,0.00"
+  display_folder: backlog-dias
+  # 29/12/2026 — o Erick pediu o ano todo. Com 12 meses, o gráfico dia a dia teria ~300
+  # colunas; ele escolheu o gráfico POR MÊS com a média, e a tabela "BACKLOG DIA" segue
+  # diária. Não existe no Power BI: é nossa. A média é dos dias que têm valor — o
+  # AVERAGEX do motor pula o BLANK (domingo, dia sem carga), em vez de contá-lo como 0.
+  dax: |-
+    VAR Media =
+        AVERAGEX(
+            VALUES('CALENDARIO AGENDAMENTO'[Data Agendado]),
+            [# BACKLOG (dias evolução)]
+        )
+    RETURN IF(ISBLANK(Media), BLANK(), ROUND(Media, 2))

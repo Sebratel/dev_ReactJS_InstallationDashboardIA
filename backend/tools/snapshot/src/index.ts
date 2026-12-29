@@ -111,6 +111,7 @@ import {
   type Historico,
 } from '../../../packages/snapshot/src/historico-congelado.ts';
 import {
+  calculadasAfetadas,
   queriesQueAlimentamCalculada,
   shaDasChaves,
 } from '../../../packages/snapshot/src/tabelas-calculadas.ts';
@@ -1307,13 +1308,19 @@ const ultimaQueAlimenta = alimentam.seguro
  * congelamento inteiro, e outro materializador podia achar a trava abandonada (#159).
  */
 function congelaCalculadas(): Promise<boolean> {
+  const afetadas = calculadasAfetadas(model, aBuscar);
+  if (afetadas !== null && afetadas.length === 0) {
+    console.log('\n── Calculadas: nenhuma nasce das queries desta execução — nada a recongelar ──');
+    return Promise.resolve(true);
+  }
   console.log('\n── Congelando as tabelas calculadas (a outra metade do refresh) ──');
+  console.log(`  ${afetadas === null ? 'todas (origem não apurável)' : `só as afetadas: ${afetadas.join(', ')}`}`);
   const calc = spawn(
     process.execPath,
     [
       ...(args.memoria ? [`--max-old-space-size=${args.memoria}`] : []),
       path.join(ROOT, 'backend', 'tools', 'snapshot', 'src', 'calculadas.ts'),
-      '--todas',
+      ...(afetadas === null ? ['--todas'] : afetadas.map((nome) => `--tabela=${nome}`)),
     ],
     { cwd: ROOT, stdio: 'inherit' },
   );

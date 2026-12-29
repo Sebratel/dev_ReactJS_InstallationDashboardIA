@@ -23,6 +23,7 @@
 import fs from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import type { Escalar } from './formato.ts';
+import { erroDeBaseDataHub, normalizaBaseDataHub } from '../../query-engine/src/config.ts';
 
 /** Tipo de cada coluna NO SNAPSHOT — o mesmo que a camada M produzia antes. */
 export type TipoDataHub = 'texto' | 'numero' | 'data' | 'data_hora' | 'hora' | 'hora_texto';
@@ -143,7 +144,11 @@ export async function baixaPorPagina(
   const tamanho = Math.min(Math.max(1, opts.tamanhoPagina ?? 10_000), 100_000);
   const timeoutMs = opts.timeoutMs ?? 120_000;
   const buscar = opts.fetchImpl ?? fetch;
-  const base = opts.baseUrl.replace(/\/+$/, '');
+  // Normaliza aqui também (e não só em loadConfig): quem chama com o valor cru da stack recebe
+  // o mesmo endereço. Valor que não vira URL é erro de configuração, dito com o nome da variável.
+  const base = normalizaBaseDataHub(opts.baseUrl);
+  const erroDeBase = erroDeBaseDataHub(base);
+  if (erroDeBase) throw new DataHubError(`Data Hub: ${erroDeBase}`);
 
   let recebidas = 0;
   let total: number | null = null;

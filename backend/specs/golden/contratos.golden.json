@@ -2,7 +2,7 @@
   "queryId": "contratos",
   "datasource": "dbVoalle",
   "strategy": "wrapped",
-  "rowCount": 89019,
+  "rowCount": 91059,
   "truncated": false,
   "profiledRows": 5000,
   "columnsFromSample": true,
@@ -11,100 +11,20 @@
       "name": "CLIENTE",
       "type": "string",
       "nulls": 0,
-      "distinct": 4693,
+      "distinct": 4691,
       "minLength": 5,
-      "maxLength": 58
-    },
-    {
-      "name": "USUÁRIO",
-      "type": "string",
-      "nulls": 0,
-      "distinct": 4989,
-      "minLength": 4,
-      "maxLength": 27
-    },
-    {
-      "name": "NUMERO CONTRATO",
-      "type": "string",
-      "nulls": 0,
-      "distinct": 4984,
-      "numericString": true,
-      "sum": 964124379
-    },
-    {
-      "name": "CONTRATO",
-      "type": "string",
-      "nulls": 0,
-      "distinct": 4984,
-      "minLength": 1,
-      "maxLength": 111
-    },
-    {
-      "name": "CRIADO",
-      "type": "date",
-      "nulls": 0,
-      "distinct": 4984,
-      "min": "2017-07-06T11:53:01.000Z",
-      "max": "2026-10-14T14:09:25.898Z"
-    },
-    {
-      "name": "ETIQUETA",
-      "type": "string",
-      "nulls": 0,
-      "distinct": 4988,
-      "minLength": 8,
-      "maxLength": 71
+      "maxLength": 60
     },
     {
       "name": "PLANO",
       "type": "string",
       "nulls": 0,
-      "distinct": 27,
+      "distinct": 26,
       "minLength": 22,
       "maxLength": 55
-    },
-    {
-      "name": "CIDADE",
-      "type": "string",
-      "nulls": 0,
-      "distinct": 10,
-      "minLength": 6,
-      "maxLength": 21
-    },
-    {
-      "name": "CATALOGO",
-      "type": "string",
-      "nulls": 20,
-      "distinct": 6,
-      "minLength": 18,
-      "maxLength": 30
-    },
-    {
-      "name": "CIDADE2",
-      "type": "string",
-      "nulls": 0,
-      "distinct": 10,
-      "minLength": 6,
-      "maxLength": 21
-    },
-    {
-      "name": "ESTADO",
-      "type": "string",
-      "nulls": 0,
-      "distinct": 1,
-      "minLength": 2,
-      "maxLength": 2
-    },
-    {
-      "name": "id",
-      "type": "string",
-      "nulls": 0,
-      "distinct": 27,
-      "numericString": true,
-      "sum": 20987418
     }
   ],
-  "schemaFingerprint": "8464fffc7ac21ea1",
-  "dataFingerprint": "de412f8686dd09f4",
-  "capturedAt": "2026-10-14T17:22:59.053Z"
+  "schemaFingerprint": "f5ee77f670913b88",
+  "dataFingerprint": "e96c53c7ec8da99e",
+  "capturedAt": "2026-12-29T14:36:59.628Z"
 }

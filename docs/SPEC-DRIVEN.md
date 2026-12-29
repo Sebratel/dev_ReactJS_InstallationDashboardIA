@@ -596,6 +596,109 @@ expansão ficaram iguais, então a saída tem o mesmo esquema.
 linhas cada, **0** só numa ou só noutra, mesmas colunas; 116,6 s → 4,9 s. Golden capturado
 por `npm run validate:queries -- --only=protocolos-tipo`. ACHADOS #200.
 
+### `backlog-agendado-futuro` — só as cargas dos últimos 100 dias (29/12/2026)
+
+O `sql:` (e o SQL guardado no `m_expression`) passou de `SELECT *` sobre a tabela inteira
+para as três colunas explícitas com `WHERE bs.data_carga >= CURDATE() - INTERVAL 100 DAY`.
+`DB_Applicattion.Backlog_Schedules` guarda TODA carga diária desde 11/10/2025: 119.026
+linhas em 29/12/2026 (~270 por dia, crescendo), e nenhuma tela lê mais de 60 dias para
+trás — o `mes-backlog-historico-diario` (60 dias), o gráfico BACKLOG original (7 dias),
+o backlog em dias (mês atual) e o `# TOTAL BACKLOG AGENDADO` (só hoje). Com 100 dias são
+22.456 linhas; a mescla com `#"PROTOCOLOS TIPO"` e a carga na API andam ~5× menos. A
+tabela não tem índice em `data_carga` (só três colunas, nenhum índice), então o MariaDB
+varre igual; o ganho é no tráfego e no Node, não no banco.
+
+O sha da query mudou, então a prova de paridade de 18/09 (`sem_recorte: true`) venceu:
+a tabela foi para `bloqueadas` em `paridade-janela.yaml`, com a receita para refazer
+(predicado relativo `[data_carga] >= TODAY() - 100`, medido no mesmo dia nos dois lados).
+Golden regravado com `npm run validate:queries -- --only=backlog-agendado-futuro`.
+
+**Atualizado no mesmo dia:** a janela passou a 12 meses cheios (93.745 linhas), para o
+backlog em dias do ano todo — ver "backlog em dias nos últimos 12 meses" abaixo.
+
+### `relatorio-do-mes` — backlog EM DIAS, dia a dia (29/12/2026)
+
+Pedido do John Lenon: "no grafico seu mostra ordens, precisamos ver em dias", igual ao
+"BACKLOG DIÁRIO" e à tabela "BACKLOG DIA" do Power BI. As medidas existem no modelo
+publicado, mas nasceram depois da extração do PBIP:
+
+- `backend/specs/_catalog/measures/backlog-dias.measures.yaml` — `origem: nativo`, DAX
+  copiado do modelo publicado em 29/12 (`# TOTAL BACKLOG AGENDADO (evolução)`,
+  `# MEDIA INSTALADO BACKLOG (fixo)`, `# BACKLOG (dias evolução)`), com UMA diferença
+  documentada no arquivo: o vazio é tratado antes do `ROUND`, porque o motor dá 0 em
+  `DIVIDE(BLANK; x)` e `ROUND(BLANK)` e o Power BI dá BLANK — sem a guarda o domingo
+  apareceria como "0,00".
+- `backend/specs/visuais-novos/relatorio-do-mes.yaml` — `mes-backlog-dias-grafico`
+  (`lineChart`; o Power BI usa área, que o motor de gráfico não tem) e
+  `mes-backlog-dias-tabela` (`tableEx`, do dia mais recente para o mais antigo), os dois
+  filtrados no mês atual pela MESMA coluna que a medida limpa (`Data Agendado`).
+- Motor: `REMOVEFILTERS(coluna|tabela)` entra como o `ALL` com outro nome
+  (`measure-engine/src/functions.ts`). Sem ele a média seria filtrada pela DATA AGENDA
+  do dia do eixo (`PROTOCOLOS GERAL` também liga em `CALENDARIO AGENDAMENTO`) e cairia
+  a quase zero. Regra fixada em `measure-engine/test/backlog-dias.test.ts`.
+- Gráfico NATIVO passa a podar ponto sem valor nenhum — a regra que a tabela nativa já
+  tinha (`temAlgumNumero`). Sem ela o domingo virava buraco na linha toda semana. Os
+  gráficos do PBIP não mudam (`widget-engine/test/visuais-novos.test.ts`).
+
+**Conferência com dado real** (snapshot da branch de 29/12, contra os valores de
+dezembro do Power BI no print do John): **19 de 24 dias iguais**; os 5 restantes (01, 07,
+08, 16 e 25/12) diferem em 0,1. O numerador (agendados da carga do dia) é o mesmo dos
+dois lados — a tabela de cargas não muda depois do dia. A diferença está no
+denominador: a média de instalados da janela difere em 1 a 2 por dia (6 a 12
+protocolos em ~650 na semana), o que é o efeito esperado de comparar o snapshot de hoje
+com o modelo do Power BI na hora do print — protocolo encerrado ou redatado depois
+entra ou sai da janela. Dedução, não prova: confirmar exige medir os dois lados no
+mesmo momento.
+
+### `relatorio-do-mes` — backlog em dias nos últimos 12 meses (29/12/2026, à tarde)
+
+O Erick pediu o ano todo e escolheu: **últimos 12 meses** em janela móvel (do dia 1º de
+onze meses atrás até hoje — sempre 12 meses cheios, sem recomeçar vazio em janeiro, como
+aconteceria com "ano atual") e **gráfico por mês com a média** (dia a dia seriam ~300
+colunas). A tabela segue diária.
+
+- Medida nova `# BACKLOG (dias média do mês)` (`backlog-dias.measures.yaml`, nossa, não
+  existe no Power BI): `AVERAGEX(VALUES('CALENDARIO AGENDAMENTO'[Data Agendado]),
+  [# BACKLOG (dias evolução)])`. O `AVERAGEX` do motor pula o BLANK, então domingo e dia
+  sem carga ficam fora da média em vez de contar como 0.
+- `mes-backlog-dias-grafico`: eixo Ano + Mês (saiu o Dia), título "BACKLOG MÉDIO POR MÊS
+  (EM DIAS)". Clicar num mês filtra a tabela nos dias dele (a auto-exclusão mantém o
+  gráfico inteiro).
+- Os dois visuais: filtro `between_relativo` em `Data Agendado`, de `agora − 11 meses`
+  truncado no mês até hoje.
+- `backlog-agendado-futuro`: `WHERE bs.data_carga >= LAST_DAY(CURDATE() - INTERVAL 12
+  MONTH) + INTERVAL 1 DAY`, o mesmo início. 93.745 linhas em 29/12 (eram 22.456 com 100
+  dias). Golden regravado; o histórico de 2025 (25.281 linhas) continua fora.
+- Motor: `deslocar` em mês/ano passa a grampear o dia inexistente no último dia do mês,
+  como o `DateAdd` do Power BI (`widget-engine/src/datas.ts`). Era divergência declarada
+  e sem caso de uso; com o "agora − 11 meses", num dia 31 o transbordo (31/04 → 01/05)
+  começaria a janela um mês depois e a tela mostraria 11 meses.
+
+### `contratos` — só CLIENTE e PLANO (29/12/2026)
+
+A tabela entra em **um** visual (`premiacao-instalacao/77ebfd004e4106f33165`, "Detalhamento
+instalação Ponto Adicional", coluna PLANO) e numa relação (CLIENTE → PROTOCOLOS
+PRODUTIVIDADE). Nenhuma medida, coluna calculada, passo M de outra query ou código lê as
+outras dez colunas — e o carregador da API já só carregava estas duas (`colunas-usadas.ts`).
+Quem pagava as dez era o `refresh`, a cada 15 min, no grupo `quente`: é o "trazer menos
+bytes" do `refresh.yaml` (ACHADOS #47, que já apontava `CIDADE2` como `ac.city` pedido duas
+vezes).
+
+- `sql:` e o SQL do `m_expression`: só `p.name "CLIENTE"` e `sp.title "PLANO"`; saiu o
+  `LEFT JOIN catalog_services` (servia só ao CATALOGO; junção por chave primária, não muda
+  contagem). O `order by p.name` ficou: a tabela do visual desempata por ordem de chegada
+  dentro do mesmo dia (`ordenaPorDataPadrao`).
+- `m_expression`: saíram os dois `Table.TransformColumnTypes` (CRIADO, NUMERO CONTRATO) —
+  colunas que não vêm mais.
+- `tables/contratos.spec.yaml`: só as duas colunas. `source_tables` sem `catalog_services`.
+
+**Prova (Voalle, 29/12):** as duas versões rodadas em seguida devolvem as mesmas **91.059**
+linhas e o mesmo multiconjunto de (CLIENTE, PLANO) — **0** pares com contagem diferente.
+Bytes por carga: **23,3 MB → 7,9 MB (−66%)**. Materializado pela branch: 91.059 linhas, 2
+colunas, 0,8 MB em disco, 6,4 s. Golden regravado. Contadores do corpus: 180 → 178 passos
+(`cobertura.test.ts`), 155 → 153 escaneáveis (`mlayer.test.ts`); o teste de `CIDADE2` virou o
+de "as duas colunas vêm do SQL".
+
 ### `contratos` — onze colunas de dado pessoal sem uso saem da query (14/10/2026)
 
 `CPF/CNPJ`, `E-MAIL`, `TELEFONE`, `TELEFONE CONTATO`, `RUA`, `NUMERO`, `COMPLEMENTO`,

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyDotEnv, loadConfig, missingFor } from '../../packages/query-engine/src/config.ts';
+import { applyDotEnv, loadConfig, missingFor, normalizaBaseDataHub } from '../../packages/query-engine/src/config.ts';
 import { CacheEmCamadas } from '../../packages/query-engine/src/cache-camadas.ts';
 import { RedisCache } from '../../packages/query-engine/src/cache-redis.ts';
 import { CacheComDisjuntor } from '../../packages/query-engine/src/cache-disjuntor.ts';
@@ -321,7 +321,8 @@ if (poolDeAcesso) await garanteTabelas(poolDeAcesso);
 // não existe neste ambiente — ninguém é barrado por ela. Ver `senior.ts`.
 const senior = process.env.DATAHUB_TOKEN
   ? criaSenior({
-    baseUrl: process.env.DATAHUB_BASE_URL || 'https://data-hub.sebratel.net.br/api/public/v1',
+    // Normalizado: em 29/12/2026 a stack tinha só o domínio e a Senior montava URL inválida.
+    baseUrl: normalizaBaseDataHub(process.env.DATAHUB_BASE_URL),
     token: process.env.DATAHUB_TOKEN,
     dataset: process.env.SENIOR_DATASET || 'db-senior-collaborators-2',
     arquivo: path.join(DIR_RUNTIME, 'senior-colaboradores.json'),

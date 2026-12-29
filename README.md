@@ -279,6 +279,16 @@ e consumir memória/tempo; não os execute em paralelo sem necessidade.
 O plano de segurança e os cenários auditados estão em
 [docs/PLANO-SEGURANCA.md](docs/PLANO-SEGURANCA.md).
 
+### Pendência: segredos no Vault
+
+O padrão da Sebratel (skill `cicd-deploy-backend`, regra 4, decisões de 17 e 18/12/2026) é
+segredo no HashiCorp Vault, lido com o AppRole do sistema; no Environment da stack ficam só
+`VAULT_ROLE_ID` e `VAULT_SECRET_ID`. Esta stack ainda não segue: `DATAHUB_TOKEN`,
+`VOALLE_PASSWORD`, `MARIA_PASSWORD`, `REDIS_PASSWORD` e `HUB_SSO_SECRET` estão no Environment.
+O `DATAHUB_TOKEN` foi trocado ali em 29/12/2026 como exceção temporária, para devolver os
+dados do dash. Migração: pedir o AppRole `dev-reactjs-installationdashboardia-production` na
+próxima GMUD do dash, com os caminhos que o sistema lê, e ler os segredos do Vault ao subir.
+
 ## Validação antes de entregar
 
 Escolha a validação proporcional à mudança, começando pelo teste mais específico.

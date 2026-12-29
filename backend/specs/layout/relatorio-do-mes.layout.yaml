@@ -84,6 +84,17 @@ faixas:
       - visual: b191d2c2621275eb43b3
         span: 12
         render: clusteredColumnChart
+  # 29/12/2026 — pedido do John Lenon: o backlog EM DIAS, dia a dia, logo abaixo do
+  # BACKLOG em ordens, com a tabela do lado como no Power BI ("BACKLOG DIÁRIO" + "BACKLOG
+  # DIA"). Visuais nativos em visuais-novos/relatorio-do-mes.yaml.
+  - altura: grafico
+    colunas:
+      - visual: mes-backlog-dias-grafico
+        span: 8
+        render: lineChart
+      - visual: mes-backlog-dias-tabela
+        span: 4
+        render: tableEx
   # 08/12/2026 — pedido #5 (Liathiele), aprovado pelo Erick: visão histórica diária
   # consolidada do backlog (sem o corte fixo de 7 dias do visual acima), filtrável
   # pelos chips de Tipo de Solicitação. Visual nativo em visuais-novos/relatorio-do-mes.yaml.

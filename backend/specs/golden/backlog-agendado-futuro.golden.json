@@ -2,7 +2,7 @@
   "queryId": "backlog-agendado-futuro",
   "datasource": "dbMaria",
   "strategy": "wrapped",
-  "rowCount": 96168,
+  "rowCount": 93745,
   "truncated": false,
   "profiledRows": 5000,
   "columnsFromSample": true,
@@ -11,28 +11,28 @@
       "name": "protocolo_id",
       "type": "string",
       "nulls": 0,
-      "distinct": 1941,
+      "distinct": 1581,
       "numericString": true,
-      "sum": 7127238591
+      "sum": 7500423679
     },
     {
       "name": "data_inicio_slot",
       "type": "date",
       "nulls": 0,
-      "distinct": 25,
-      "min": "2025-10-11T00:00:00.000Z",
-      "max": "2025-11-28T00:00:00.000Z"
+      "distinct": 23,
+      "min": "2026-01-02T00:00:00.000Z",
+      "max": "2026-02-07T00:00:00.000Z"
     },
     {
       "name": "data_carga",
       "type": "date",
       "nulls": 0,
-      "distinct": 15,
-      "min": "2025-10-11T00:00:00.000Z",
-      "max": "2025-10-25T00:00:00.000Z"
+      "distinct": 14,
+      "min": "2026-01-01T00:00:00.000Z",
+      "max": "2026-01-14T00:00:00.000Z"
     }
   ],
   "schemaFingerprint": "4d3ffd0a7ff54a54",
-  "dataFingerprint": "abe77138f220cd2f",
-  "capturedAt": "2026-09-17T20:12:36.274Z"
+  "dataFingerprint": "5acd72d26a7d3be1",
+  "capturedAt": "2026-12-29T18:28:36.940Z"
 }

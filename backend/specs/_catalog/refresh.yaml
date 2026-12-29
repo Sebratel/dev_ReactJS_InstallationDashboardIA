@@ -290,10 +290,13 @@ grupos:
   # `Status Protocolo Dia` quando a agenda completa sai do snapshot. No MESMO grupo da
   # `field-agenda-slot` porque as duas entram juntas na calculada: buscadas em instantes
   # diferentes, um horário novo no meio vira linha a mais (medido: 4 em 2 dias).
+  # `contratos-telefonia` SAIU em 29/12/2026, pelo mesmo motivo da `base-categorias-field`
+  # no `medio`: nenhuma das 14 páginas, medida, calculada ou passo M a usa (a Telefonia &
+  # Ouvidoria lê PROTOCOLOS TELEFONIA). Era barata (~2,6 mil linhas, ~1 s), mas rodava a
+  # cada 15 min para nada.
   quente:
     queries:
       - contratos
-      - contratos-telefonia
       - consolidado-clientes
       - feriados
       - hora-atualizado
@@ -424,10 +427,17 @@ grupos:
   # CPF/RG. Embora sejam dependências M de outras queries deste grupo, precisam de
   # carimbo próprio para não ficar sem vigia entre o snapshot diário. Medidas isoladas:
   # 2.240 ms (20.053 linhas) + 608 ms (540 linhas), custo irrelevante no grupo de ~290 s.
+  #
+  # `base-categorias-field` SAIU em 29/12/2026: era a maior do grupo (226 a 283 mil linhas,
+  # 14 a 58 s) e não alimenta nada. Nenhuma das 14 páginas a carrega (`npm run snapshot --
+  # --pagina=<as 14> --plano`), nenhuma medida, coluna calculada, tabela calculada ou passo
+  # M de outra query a cita, e ela não é ponte de caminho (`plano.ts`, o falso-positivo de
+  # 13/11). O único elo é a relação com PROTOCOLOS PRODUTIVIDADE, que nunca é atravessada.
+  # A spec continua no catálogo; volta para cá no dia em que um visual usar a tabela (o
+  # teste "toda query que alimenta uma tela tem grupo" de `grupos.test.ts` cobra isso).
   medio:
     queries:
       - alocacao-patrimonio
-      - base-categorias-field
       - protocolos-geral
       - backlog-agendado-futuro
       - protocolos-produtividade

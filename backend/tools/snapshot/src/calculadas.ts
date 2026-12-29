@@ -422,6 +422,33 @@ async function statusDiaPelasContagens(t: ModelTable): Promise<Record<string, Es
   return statusProtocoloDiaDasContagens(agenda, relatos, pg);
 }
 
+/**
+ * Uma página que só referencia estas calculadas: o plano dela é o fechamento delas (as
+ * tabelas de que nascem, calculada e coluna calculada adentro) e nada mais. É o desenho de
+ * `paginaDasFontesDoStatusDia`, generalizado.
+ */
+function paginaDasCalculadas(ts: readonly ModelTable[], base: DashboardSpec): DashboardSpec {
+  return {
+    ...base,
+    id: 'fontes-das-calculadas-pedidas',
+    name: 'fontes das calculadas pedidas',
+    filters: [],
+    filters_vazios: 0,
+    visual_count: 1,
+    visuals: [
+      {
+        id: 'calculadas',
+        type: 'tableEx',
+        position: { x: 0, y: 0, width: 0, height: 0 },
+        entities_used: ts.map((t) => t.name),
+        fields: ts.map((t) => ({ role: 'Values', kind: 'column', entity: t.name, property: t.columns[0]!.name, name: null })),
+        filters: [],
+        filters_vazios: 0,
+      },
+    ],
+  } as DashboardSpec;
+}
+
 const isoladas = escolhidas.filter((t) => paraIsolar.has(t.name));
 const emProcessoUnico = escolhidas.filter((t) => !paraIsolar.has(t.name));
 
@@ -436,11 +463,15 @@ for (const t of isoladas) await congelaIsolada(t);
 let c: Awaited<ReturnType<typeof carrega>> | null = null;
 if (emProcessoUnico.length > 0) {
   const tc = Date.now();
-  console.error('\ncarregando o snapshot…');
+  // Pedidas pelo nome (`--tabela=`, o que o refresh manda desde 29/12/2026) e sem página:
+  // a carga é a das FONTES delas, não a das 14 páginas. Com `alvo` (todas as páginas) o
+  // congelamento das 6 calculadas pequenas carregava o snapshot inteiro — 879 MB de pico.
+  const soAsPedidas = tabelas.length > 0 && paginas.length === 0;
+  console.error(soAsPedidas ? '\ncarregando só as fontes das calculadas pedidas…' : '\ncarregando o snapshot…');
   c = await carrega({
     dir: DIR,
     model,
-    dashboards: alvo,
+    dashboards: soAsPedidas ? [paginaDasCalculadas(emProcessoUnico, todas[0]!)] : alvo,
     now: new Date(),
     lerCalculadas: false,
     pulaCalculadas: new Set(escolhidas.filter(ehStatusDiaSemCompleta).map((t) => normalizeName(t.name))),

@@ -66,16 +66,6 @@ tabelas:
   # nos dois lados, e o nosso snapshot foi materializado depois do último refresh do
   # modelo publicado. Protocolo criado no intervalo existe aqui e ainda não lá.
 
-  BACKLOG AGENDADO FUTURO:
-    # Estava em `bloqueadas` como "formas incompatíveis": 91.335 lá contra 147.936
-    # aqui. Os dois números venceram. Hoje bate EXATO, sem filtro nenhum.
-    sem_recorte: true
-    verificado:
-      pbi: 96384
-      nos: 96384
-      em: '2026-09-18'
-      sha: 52304f41e01e41bb
-
   PROTOCOLOS GERAL:
     # **O predicado antigo não estava vencido: estava ERRADO.** Ele era
     # `[DATA CRIADO] >= DATE(2026,1,1)`, e aplicá-lo hoje derruba o lado do Power BI
@@ -171,6 +161,16 @@ tabelas:
 # prova que o número está certo é o último lugar onde cabe um palpite. Limpar cada
 # um custa UMA consulta DAX — a receita está em "COMO CONFERIR DE NOVO".
 bloqueadas:
+  BACKLOG AGENDADO FUTURO: >-
+    PROVA VENCIDA DE PROPÓSITO (29/12/2026). Até aqui era `sem_recorte: true`, provado
+    em 18/09/2026 (96.384 dos dois lados, sha 52304f41e01e41bb). A query passou a
+    trazer só as cargas dos últimos 12 meses cheios (`data_carga >= LAST_DAY(CURDATE()
+    - INTERVAL 12 MONTH) + INTERVAL 1 DAY`, ver o cabeçalho da spec; no mesmo dia foi
+    100 dias por algumas horas), e o modelo publicado continua com o histórico inteiro.
+    O predicado do lado do Power BI é `'BACKLOG AGENDADO FUTURO'[data_carga] >=
+    EOMONTH(TODAY(), -12) + 1`, mas ele é RELATIVO ao dia: a prova só vale medida no
+    mesmo dia do refresh dos dois lados. Refaça assim, grave `dax:` + `verificado` com o sha
+    novo e mova a tabela de volta para `tabelas`.
   REINCIDÊNCIA: >-
     A COLUNA DO CORTE NÃO EXISTE DO OUTRO LADO (18/09/2026). Não é prova vencida nem
     definição diferente: é um predicado que não dá para escrever. Nosso SQL corta em

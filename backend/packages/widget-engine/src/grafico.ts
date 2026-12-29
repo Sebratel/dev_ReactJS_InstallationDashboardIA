@@ -21,7 +21,7 @@
 // resolvido: os inativos não são chave, não são ponto, não existem.
 
 import type { EvalScope, Evaluator } from '../../measure-engine/src/evaluator.ts';
-import { DaxEvalError, type DaxValue } from '../../measure-engine/src/value.ts';
+import { DaxEvalError, isBlank, type DaxValue } from '../../measure-engine/src/value.ts';
 import { escopoComFiltros, valorDoCampo } from './card.ts';
 import { predicadoDeGrupo, separaFiltros, traduzFiltros } from './filtro.ts';
 import { agrupar, campoAtivo, chaveDoCampo, type Chave } from './grupos.ts';
@@ -230,10 +230,18 @@ export function calculaGrafico(
     having.every((h) => h.passa(g.escopo)),
   );
 
-  const pontos = grupos.map((grupo): PontoDeGrafico => ({
+  const calculados = grupos.map((grupo): PontoDeGrafico => ({
     categoria: grupo.valores,
     valores: series.map(({ campo }) => valorDoCampo(campo, grupo.escopo, ev, onde, base)),
   }));
+  // Visual NATIVO: ponto sem nenhum valor não entra — a mesma regra que `tabela.ts`
+  // (`temAlgumNumero`) aplica à tabela nativa, e o padrão do Power BI ("mostrar itens
+  // sem dados" desligado). Sem ela, o domingo do backlog em dias (BLANK de propósito)
+  // virava um buraco na linha a cada semana. Os do PBIP ficam exatamente como estão.
+  const pontos =
+    visual.origem === 'nativo'
+      ? calculados.filter((p) => p.valores.some((v) => !isBlank(v)))
+      : calculados;
 
   return {
     dashboard: dash.id,
