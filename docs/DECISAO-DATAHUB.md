@@ -112,3 +112,31 @@ api     ──► igual a hoje: lê o snapshot e calcula as medidas; o ao vivo (
 - Fase 3: telas com números já agregados no Data Hub (capa primeiro), para reduzir a memória
   fixa da `api`.
 - Validar com o negócio: TMA de protocolo encerrado/cancelado sem instalação sai "0 Dias".
+
+## 7. Atualização de 29/12/2026 — as outras pesadas da seção 6
+
+Avaliadas para o Data Hub as três pesadas que sobravam. Resultado, por tabela:
+
+| Tabela | Decisão | Por quê (comprovado) |
+|---|---|---|
+| `base-categorias-field` (351 mil linhas, 14–58 s, a maior do `medio`) | **Saiu do refresh** em vez de ir para o Data Hub | Nenhuma das 14 páginas a carrega (`npm run snapshot -- --pagina=<as 14> --plano`), e nenhuma medida, coluna calculada, tabela calculada ou passo M a cita. Ir para o Data Hub seria trocar um custo por outro para uma tabela que ninguém lê. |
+| `contratos-telefonia` (~2,6 mil linhas, quente) | **Saiu do refresh** | Mesma prova. Barata, mas rodava a cada 15 min para nada. |
+| `backlog-agendado-futuro` (119 mil linhas) | **Ficou no MariaDB, com janela de 100 dias** | 22.456 linhas no lugar de 119.026. Nenhuma tela lê mais de 60 dias. Ver `SPEC-DRIVEN.md`. |
+| `field-agenda-slot` (~41 mil linhas, quente) | **Não foi** — fica como está | A view `v_service_desk_slots_productivity_informative` não está no lake (só a `service_desk_slots`, que estava 28 min atrás no momento da conferência). Refazê-la no DuckDB é reescrever uma view de janelas (`first_value`/`lag`/`DISTINCT ON`) sobre todo o `fsm_attendance_history`, com o limite de 30 s do Data Hub. E ela está no grupo de 15 min de propósito, junto com `relatos-do-dia` (as duas alimentam juntas o `Status Protocolo Dia`): vir do lake a deixaria mais velha que o próprio ciclo e descasada da outra. |
+
+**Tentado e descartado em 29/12/2026: a view como fonte do lake.** Publicada como
+`v_service_desk_slots_productivity_informative` (incremental por `assignment_created`, identidade
+`team_id`), a primeira carga saiu com **20 linhas, uma por equipe**, contra 71.475 linhas da view
+só nos últimos 3 meses (14 equipes, 20.828 atribuições, medido no Voalle). Dois motivos, os dois
+estruturais: a view não tem coluna única (a linha é atribuição × evento do app), e as linhas
+antigas mudam a cada evento novo (último play, conclusão e status são janelas sobre o histórico
+inteiro da atribuição) — 37% das linhas são eventos mais de 1 dia depois da criação da
+atribuição, que um incremental por `assignment_created` nunca relê.
+
+O único caminho que reproduz os mesmos dados seria refazer a conta da view em DuckDB sobre a
+`fsm_attendance_history` do lake, que hoje tem só 7 colunas e precisaria de mais 7
+(`identifier_attendance`, `begin_date_slot`, `rescheduling_type`, `shift`, `reserved_skills`,
+`reserved_date`, `activation_type`). Decisão do Erick: não seguir — a prioridade é manter
+exatamente os dados que a dash já mostra, e a `field-agenda-slot` fica no refresh como está.
+
+
