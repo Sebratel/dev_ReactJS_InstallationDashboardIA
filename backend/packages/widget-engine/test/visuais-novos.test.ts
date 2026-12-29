@@ -119,3 +119,35 @@ test('tabela nativa: poda linha sem número e ordena pela coluna declarada', () 
     /'ordem' aponta o campo 'NAO_EXISTE'/,
   );
 });
+
+test('gráfico nativo: ponto sem valor nenhum não entra; o do PBIP continua igual', () => {
+  const { ev } = ambiente(SemanticModel.fromSpecsDir(SPECS));
+  const dash = PAGINAS.find((p) => p.id === 'relatorio-do-ano')!;
+  // Um dia por ponto contra poucos protocolos sintéticos: a maioria dos dias fica sem
+  // contagem (BLANK), que é o caso do domingo no backlog em dias.
+  const visual: VisualSpec = {
+    id: 'g',
+    type: 'lineChart',
+    position: { x: 0, y: 0, width: 0, height: 0 },
+    entities_used: [],
+    filters: [],
+    filters_vazios: 0,
+    origem: 'nativo',
+    porque: 'teste',
+    fields: [
+      { role: 'Category', kind: 'column', entity: 'CALENDARIO INSTALADO', property: 'DATA INSTALADO', name: 'DIA' },
+      { role: 'Y', kind: 'aggregation', entity: 'PROTOCOLOS GERAL', property: 'SOLICITACAO', aggregation: 'count', name: 'N' },
+    ],
+  };
+  const nativo = calculaGrafico(dash, visual, ev);
+  const doPbip = calculaGrafico(dash, { ...visual, origem: undefined }, ev);
+  const vazio = (v: unknown) => v === null || v === undefined;
+  assert.ok(doPbip.pontos.some((p) => p.valores.every(vazio)), 'o cenário precisa ter ponto vazio');
+  assert.ok(nativo.pontos.length > 0);
+  assert.ok(nativo.pontos.every((p) => p.valores.some((v) => !vazio(v))), 'ponto vazio foi podado');
+  assert.equal(
+    nativo.pontos.length,
+    doPbip.pontos.filter((p) => p.valores.some((v) => !vazio(v))).length,
+    'só os vazios saem — nenhum ponto com valor some',
+  );
+});
