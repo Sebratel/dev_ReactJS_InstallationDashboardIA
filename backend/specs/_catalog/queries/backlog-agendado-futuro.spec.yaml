@@ -1,12 +1,20 @@
 # GERADO automaticamente por backend/tools/extractor a partir do PBIP.
 # NÃO editar à mão sem registrar em docs/SPEC-DRIVEN.md.
 # EDITADA À MÃO em 09/10/2026: a mescla lê #"PROTOCOLOS TIPO" em vez da PG inteira (ACHADOS #200).
+# EDITADA À MÃO em 29/12/2026: só as cargas dos últimos 100 dias. A tabela guarda TODA
+# carga diária desde 11/10/2025 (119.026 linhas em 29/12/2026, ~270 por dia) e nenhuma
+# tela lê mais de 60 dias para trás: o maior recorte é o `mes-backlog-historico-diario`
+# (60 dias); o backlog em dias usa o mês atual e o `# TOTAL BACKLOG AGENDADO` só HOJE.
+# 100 dias = os 60 com folga — 22.456 linhas em vez de 119.026 a cada refresh, e a
+# mescla com #"PROTOCOLOS TIPO" anda 5× menos. Colunas explícitas no lugar do `*` (são
+# as mesmas três). Quem precisar de histórico maior: aumente o intervalo aqui, e confira
+# o `paridade-janela.yaml` (o recorte mudou o sha desta query).
 id: backlog-agendado-futuro
 name: BACKLOG AGENDADO FUTURO
 origin: table:BACKLOG AGENDADO FUTURO
 source_type: odbc
 datasource: dbMaria
-sql: "SELECT *FROM DB_Applicattion.Backlog_Schedules AS bs"
+sql: "SELECT bs.protocolo_id, bs.data_inicio_slot, bs.data_carga FROM DB_Applicattion.Backlog_Schedules AS bs WHERE bs.data_carga >= CURDATE() - INTERVAL 100 DAY"
 url: null
 sheet: null
 endpoints: null
@@ -14,7 +22,7 @@ source_tables:
 - db_applicattion.backlog_schedules
 m_expression: |-
   let
-      Fonte = Odbc.Query("dsn=dbMaria", "SELECT *FROM DB_Applicattion.Backlog_Schedules AS bs#(lf)"),
+      Fonte = Odbc.Query("dsn=dbMaria", "SELECT bs.protocolo_id, bs.data_inicio_slot, bs.data_carga FROM DB_Applicattion.Backlog_Schedules AS bs WHERE bs.data_carga >= CURDATE() - INTERVAL 100 DAY"),
       #"Tipo Alterado" = Table.TransformColumnTypes(Fonte,{{"data_inicio_slot", type date}, {"data_carga", type date}, {"protocolo_id", Int64.Type}}),
       #"Consultas Mescladas" = Table.NestedJoin(#"Tipo Alterado", {"protocolo_id"}, #"PROTOCOLOS TIPO", {"N°PROTOCOLO"}, "PROTOCOLOS GERAL", JoinKind.LeftOuter),
       #"PROTOCOLOS GERAL Expandido" = Table.ExpandTableColumn(#"Consultas Mescladas", "PROTOCOLOS GERAL", {"TIPO DE PROTOCOLO"}, {"PROTOCOLOS GERAL.TIPO DE PROTOCOLO"})
